@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Items Management Widget</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { inter: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe',
+              400: '#818cf8', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* ── Base font scale ── */
+    html { font-size: 17px; }
+
+    * { font-family: 'Inter', sans-serif; box-sizing: border-box; }
+
+    body { background: #f1f5f9; color: #1e293b; }
+
+    /* Animations */
+    .fade-out {
+      opacity: 0;
+      transform: translateX(20px);
+      transition: all 0.4s ease;
+      pointer-events: none;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #c7d2fe; border-radius: 4px; }
+
+    /* White card */
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.05), 0 4px 18px rgba(99,102,241,0.05);
+    }
+
+    /* Gradient heading */
+    .gradient-text {
+      background: linear-gradient(135deg, #4f46e5, #818cf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* Add panel slide */
+    #addItemPanel {
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transition: max-height 0.45s cubic-bezier(0.4,0,0.2,1), opacity 0.35s ease;
+    }
+    #addItemPanel.open { max-height: 900px; opacity: 1; }
+
+    /* Form fields */
+    .field-input {
+      width: 100%;
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 15px;
+      font-size: 0.95rem;
+      color: #1e293b;
+      transition: border-color .2s, box-shadow .2s;
+      outline: none;
+    }
+    .field-input::placeholder { color: #94a3b8; }
+    .field-input:focus {
+      border-color: #6366f1;
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.13);
+      background: #fff;
+    }
+
+    /* ─────────────────────────────────────────
+          CUSTOM DROPDOWN (fully styleable)
+       ───────────────────────────────────────── */
+    .cdd-wrapper { position: relative; user-select: none; }
+
+    .cdd-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.90rem;
+      font-weight: 500;
+      color: #374151;
+      cursor: pointer;
+      width: 100%;
+      transition: border-color .2s, box-shadow .2s;
+      min-height: 42px;
+    }
+    .cdd-trigger:hover { border-color: #a5b4fc; }
+    .cdd-trigger.active {
+      border-color: #6366f1;
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.13);
+    }
+
+    .cdd-chevron {
+      width: 16px; height: 16px;
+      flex-shrink: 0;
+      transition: transform 0.22s ease;
+      color: #6366f1;
+    }
+    .cdd-trigger.active .cdd-chevron { transform: rotate(180deg); }
+
+    .cdd-list {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0; right: 0;
+      background: #fff;
+      border: 1.5px solid #c7d2fe;
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(99,102,241,0.15), 0 2px 8px rgba(0,0,0,0.07);
+      z-index: 200;
+      overflow: hidden;
+      padding: 5px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .cdd-list.open { display: block; }
+
+    .cdd-option {
+      padding: 9px 13px;
+      font-size: 0.90rem;
+      font-weight: 500;
+      color: #374151;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background .15s, color .15s;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .cdd-option:hover { background: #eef2ff; color: #4f46e5; }
+    .cdd-option.selected { background: #4f46e5; color: #fff; }
+
+    /* hidden native select */
+    .cdd-native { display: none; }
+
+    /* Filter group label */
+    .filter-group { display: flex; flex-direction: column; gap: 5px; }
+    .filter-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: #64748b;
+    }
+
+    /* Search */
+    .search-wrap { position: relative; }
+    .search-icon {
+      position: absolute;
+      left: 13px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: #94a3b8;
+      font-size: 0.95rem;
+    }
+    .search-input { padding-left: 40px !important; }
+
+    /* Buttons */
+    .btn-primary {
+      background: #4f46e5;
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border-radius: 10px;
+      padding: 10px 22px;
+      border: none;
+      cursor: pointer;
+      transition: background .18s, box-shadow .18s, transform .1s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 8px rgba(79,70,229,0.25);
+    }
+    .btn-primary:hover { background: #4338ca; box-shadow: 0 4px 16px rgba(79,70,229,0.35); }
+    .btn-primary:active { transform: scale(0.97); }
+
+    .btn-secondary {
+      background: #f1f5f9;
+      color: #475569;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border-radius: 10px;
+      padding: 10px 22px;
+      border: 1.5px solid #e2e8f0;
+      cursor: pointer;
+      transition: background .18s, border-color .18s;
+    }
+    .btn-secondary:hover { background: #e2e8f0; }
+
+    .btn-icon {
+      background: #fff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 15px;
+      cursor: pointer;
+      color: #6366f1;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: border-color .18s, background .18s;
+      white-space: nowrap;
+    }
+    .btn-icon:hover { border-color: #6366f1; background: #eef2ff; }
+
+    /* Table */
+    thead th {
+      background: #f8fafc;
+      border-bottom: 2px solid #e2e8f0;
+      font-size: 0.8rem;
+    }
+    td { font-size: 0.92rem; }
+    tr.data-row { transition: background .15s; }
+    tr.data-row:hover { background: #f5f3ff !important; }
+
+    /* Item Status Badges */
+    .badge-assigned {
+      background: #dbeafe; color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+      font-weight: 600; font-size: 0.78rem;
+    }
+    .badge-available {
+      background: #dcfce7; color: #15803d;
+      border: 1px solid #bbf7d0;
+      font-weight: 600; font-size: 0.78rem;
+    }
+    .badge-maintenance {
+      background: #fee2e2; color: #b91c1c;
+      border: 1px solid #fecaca;
+      font-weight: 600; font-size: 0.78rem;
+    }
+    .badge-default {
+      background: #f1f5f9; color: #64748b;
+      border: 1px solid #e2e8f0;
+      font-weight: 600; font-size: 0.78rem;
+    }
+
+    /* Row inline edit styles */
+    .editing-row { background-color: #f8fafc !important; }
+
+    .row-edit-input {
+      width: 100%;
+      background: #fff;
+      border: 1.5px solid #6366f1;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.92rem;
+      color: #1e293b;
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(99,102,241,0.15);
+      transition: all 0.2s;
+    }
+
+    /* Inline select same look as row-edit-input */
+    .row-edit-select {
+      width: 100%;
+      background: #fff;
+      border: 1.5px solid #6366f1;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.92rem;
+      color: #1e293b;
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(99,102,241,0.15);
+      cursor: pointer;
+      appearance: auto;
+    }
+
+    .btn-cancel-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #f1f5f9;
+      color: #475569;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 7px;
+      padding: 6px 11px;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    .btn-cancel-row:hover { background: #e2e8f0; border-color: #cbd5e1; }
+
+    .btn-save-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #dcfce7;
+      color: #15803d;
+      border: 1.5px solid #bbf7d0;
+      border-radius: 7px;
+      padding: 6px 11px;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    .btn-save-row:hover { background: #bbf7d0; border-color: #86efac; }
+
+    /* Pagination */
+    .page-btn {
+      min-width: 36px; height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: all .18s;
+      cursor: pointer;
+      border: 1.5px solid #e2e8f0;
+      color: #64748b;
+      background: #fff;
+    }
+    .page-btn:hover:not(:disabled) { border-color: #6366f1; color: #6366f1; background: #eef2ff; }
+    .page-btn.active { background: #6366f1; color: #fff; border-color: #6366f1; }
+    .page-btn:disabled { opacity: .35; cursor: not-allowed; }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed; inset: 0;
+      background: rgba(15,23,42,0.45);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* Toast */
+    #toastContainer {
+      position: fixed; bottom: 1.5rem; right: 1.5rem;
+      z-index: 100;
+      display: flex; flex-direction: column; gap: .5rem;
+    }
+    .toast {
+      min-width: 280px;
+      padding: .85rem 1.2rem;
+      border-radius: 11px;
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      animation: slideInToast .3s ease forwards;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.15);
+    }
+    .toast.success { background: linear-gradient(135deg, #059669, #10b981); }
+    .toast.error   { background: linear-gradient(135deg, #dc2626, #ef4444); }
+
+    @keyframes slideInToast {
+      from { transform: translateX(120%); opacity: 0; }
+      to   { transform: translateX(0);    opacity: 1; }
+    }
+
+    /* Spinner */
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid #e0e7ff;
+      border-top-color: #6366f1;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Stat card accent */
+    .stat-accent { border-top: 3px solid; }
+    .stat-accent-indigo  { border-color: #6366f1; }
+    .stat-accent-blue    { border-color: #3b82f6; }
+    .stat-accent-green   { border-color: #22c55e; }
+    .stat-accent-red     { border-color: #ef4444; }
+    .stat-accent-amber   { border-color: #f59e0b; }
+
+    /* Row action buttons */
+    .btn-edit-row {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 0.78rem; font-weight: 600;
+      background: #eef2ff; color: #4f46e5;
+      border: 1.5px solid #c7d2fe; border-radius: 7px;
+      padding: 6px 11px; cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    .btn-edit-row:hover { background: #e0e7ff; border-color: #a5b4fc; }
+
+    .btn-delete-row {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 0.78rem; font-weight: 600;
+      background: #fff1f2; color: #e11d48;
+      border: 1.5px solid #fecdd3; border-radius: 7px;
+      padding: 6px 11px; cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    .btn-delete-row:hover { background: #ffe4e6; border-color: #fda4af; }
+
+    /* Status cycle badge (clickable) */
+    .status-badge-clickable {
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .status-badge-clickable:hover { opacity: 0.80; transform: scale(1.04); }
+    .status-badge-clickable:active { transform: scale(0.97); }
+
+    /* Row Delete Animation */
+    .fade-out-row {
+      transition: all 0.4s ease-out;
+      opacity: 0 !important;
+      transform: translateX(-15px);
+      pointer-events: none;
+    }
+
+    /* Restore button specific style */
+    .btn-restore-row {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 0.78rem; font-weight: 600;
+      background: #f0fdf4; color: #16a34a;
+      border: 1.5px solid #bbf7d0; border-radius: 7px;
+      padding: 6px 11px; cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    .btn-restore-row:hover { background: #dcfce7; border-color: #86efac; }
+    
+    .btn-save-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #dcfce7;
+      color: #15803d;
+      border: 1.5px solid #bbf7d0;
+      border-radius: 7px;
+      padding: 6px 11px;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+
+    .btn-save-row:hover {
+      background: #bbf7d0;
+      border-color: #86efac;
+    }
+  </style>
+</head>
+
+<body class="min-h-screen p-4 md:p-6">
+  <script src="widget-sdk.js"></script>
+
+  <!-- ══════════════ HEADER ══════════════ -->
+  <div class="mb-6 flex items-center justify-between flex-wrap gap-3">
+    <div>
+      <h1 class="text-3xl md:text-4xl font-bold gradient-text">Items Management</h1>
+      <p class="text-slate-400 text-base mt-0.5">Manage and track all items</p>
+    </div>
+    <button id="btnToggleAdd" class="btn-primary">
+      <span id="btnAddIcon">＋</span>
+      <span id="btnAddText">Add Item</span>
+    </button>
+  </div>
+
+  <!-- ══════════════ ADD PANEL ══════════════ -->
+  <div id="addItemPanel" class="card mb-6 overflow-hidden">
+    <div class="p-5 md:p-6">
+      <h2 class="text-base font-semibold text-slate-700 mb-5 flex items-center gap-2">
+        <span class="w-6 h-6 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs font-bold">✦</span>
+        Add New Item
+      </h2>
+      <form id="addItemForm" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+        <!-- SN Number -->
+        <div class="flex flex-col gap-1.5">
+          <label class="text-sm font-semibold text-slate-500">SN Number *</label>
+          <input id="f_sn_number" type="text" placeholder="Enter serial number" required class="field-input" />
+        </div>
+
+        <!-- Item Name -->
+        <div class="flex flex-col gap-1.5">
+          <label class="text-sm font-semibold text-slate-500">Item Name *</label>
+          <input id="f_item_name" type="text" placeholder="Enter item name" required class="field-input" />
+        </div>
+
+        <!-- Item Type (dynamic lookup dropdown) -->
+        <div class="flex flex-col gap-1.5">
+          <label class="text-sm font-semibold text-slate-500">Item Type *</label>
+          <div class="cdd-wrapper" id="cdd-form-itemtype">
+            <select id="f_item_type" class="cdd-native"></select>
+            <div class="cdd-trigger" id="cdd-form-itemtype-trigger">
+              <span class="cdd-selected-label">Select item type…</span>
+              <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+              </svg>
+            </div>
+            <div class="cdd-list" id="cdd-form-itemtype-list">
+              <div class="cdd-option text-slate-400" data-value="">Loading item types…</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Brand -->
+        <div class="flex flex-col gap-1.5">
+          <label class="text-sm font-semibold text-slate-500">Brand *</label>
+          <input id="f_brand" type="text" placeholder="Enter brand name" required class="field-input" />
+        </div>
+
+        <!-- Item Status (dynamic picklist dropdown) -->
+        <div class="flex flex-col gap-1.5">
+          <label class="text-sm font-semibold text-slate-500">Item Status *</label>
+          <div class="cdd-wrapper" id="cdd-form-status">
+            <select id="f_item_status" class="cdd-native"></select>
+            <div class="cdd-trigger" id="cdd-form-status-trigger">
+              <span class="cdd-selected-label">Select status…</span>
+              <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+              </svg>
+            </div>
+            <div class="cdd-list" id="cdd-form-status-list"></div>
+          </div>
+        </div>
+
+        <!-- Submit row -->
+        <div class="md:col-span-2 flex gap-3 pt-2">
+          <button type="submit" class="btn-primary">✓ Submit</button>
+          <button type="reset" id="formResetBtn" class="btn-secondary">↺ Reset</button>
+        </div>
+
+      </form>
+    </div>
+  </div>
+
+  <!-- ══════════════ STATS ROW ══════════════ -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+    <div class="card stat-accent stat-accent-indigo p-4">
+      <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">TOTAL ITEMS</p>
+      <p id="statTotal" class="text-3xl font-bold text-slate-800 mt-1">—</p>
+    </div>
+    <div class="card stat-accent stat-accent-blue p-4">
+      <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">ASSIGNED</p>
+      <p id="statAssigned" class="text-3xl font-bold text-blue-600 mt-1">—</p>
+    </div>
+    <div class="card stat-accent stat-accent-green p-4">
+      <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">AVAILABLE</p>
+      <p id="statAvailable" class="text-3xl font-bold text-emerald-600 mt-1">—</p>
+    </div>
+    <div class="card stat-accent stat-accent-red p-4">
+      <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">UNDER MAINTENANCE</p>
+      <p id="statMaintenance" class="text-3xl font-bold text-rose-600 mt-1">—</p>
+    </div>
+  </div>
+
+  <!-- ══════════════ FILTER BAR ══════════════ -->
+  <div class="card p-4 mb-5">
+    <div class="flex flex-wrap gap-3 items-end">
+
+      <!-- Search -->
+      <div class="filter-group flex-1" style="min-width:200px">
+        <span class="filter-label">Search</span>
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input id="searchInput" type="text" placeholder="Search across all fields…" class="field-input search-input" />
+        </div>
+      </div>
+
+      <!-- Status Filter -->
+      <div class="filter-group" style="min-width:185px">
+        <span class="filter-label">Item Status</span>
+        <div class="cdd-wrapper" id="cdd-status">
+          <select id="filterStatus" class="cdd-native">
+            <option value="">All Statuses</option>
+          </select>
+          <div class="cdd-trigger" id="cdd-status-trigger">
+            <span class="cdd-selected-label">All Statuses</span>
+            <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </div>
+          <div class="cdd-list" id="cdd-status-list">
+            <div class="cdd-option selected" data-value="">All Statuses</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Item Type Filter (dynamic) -->
+      <div class="filter-group" style="min-width:185px">
+        <span class="filter-label">Item Type</span>
+        <div class="cdd-wrapper" id="cdd-filtertype">
+          <select id="filterItemType" class="cdd-native">
+            <option value="">All Types</option>
+          </select>
+          <div class="cdd-trigger" id="cdd-filtertype-trigger">
+            <span class="cdd-selected-label">All Types</span>
+            <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </div>
+          <div class="cdd-list" id="cdd-filtertype-list">
+            <div class="cdd-option selected" data-value="">All Types</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sort -->
+      <div class="filter-group" style="min-width:195px">
+        <span class="filter-label">Sort By</span>
+        <div class="cdd-wrapper" id="cdd-sort">
+          <select id="sortSelect" class="cdd-native">
+            <option value="newest">Created: Newest</option>
+            <option value="oldest">Created: Oldest</option>
+            <option value="name_az">Item Name: A → Z</option>
+            <option value="name_za">Item Name: Z → A</option>
+            <option value="brand_az">Brand: A → Z</option>
+          </select>
+          <div class="cdd-trigger" id="cdd-sort-trigger">
+            <span class="cdd-selected-label">↓ Created: Newest</span>
+            <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </div>
+          <div class="cdd-list" id="cdd-sort-list">
+            <div class="cdd-option selected" data-value="newest">↓ Created: Newest</div>
+            <div class="cdd-option" data-value="oldest">↑ Created: Oldest</div>
+            <div class="cdd-option" data-value="name_az">A → Z Item Name</div>
+            <div class="cdd-option" data-value="name_za">Z → A Item Name</div>
+            <div class="cdd-option" data-value="brand_az">A → Z Brand</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Per Page -->
+      <div class="filter-group" style="min-width:130px">
+        <span class="filter-label">Per Page</span>
+        <div class="cdd-wrapper" id="cdd-perpage">
+          <select id="perPageSelect" class="cdd-native">
+            <option value="5">5 rows</option>
+            <option value="10" selected>10 rows</option>
+            <option value="25">25 rows</option>
+            <option value="50">50 rows</option>
+            <option value="100">100 rows</option>
+          </select>
+          <div class="cdd-trigger" id="cdd-perpage-trigger">
+            <span class="cdd-selected-label">10 rows</span>
+            <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </div>
+          <div class="cdd-list" id="cdd-perpage-list">
+            <div class="cdd-option" data-value="5">5 rows</div>
+            <div class="cdd-option selected" data-value="10">10 rows</div>
+            <div class="cdd-option" data-value="25">25 rows</div>
+            <div class="cdd-option" data-value="50">50 rows</div>
+            <div class="cdd-option" data-value="100">100 rows</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Show Deleted (Recycle Bin) -->
+      <div class="filter-group" style="min-width: 160px">
+        <span class="filter-label">Recycle Bin</span>
+        <div class="cdd-wrapper" id="cdd-show-deleted">
+          <select id="filterDeleted" class="cdd-native">
+            <option value="false" selected>Show Active</option>
+            <option value="true">Show Deleted</option>
+          </select>
+          <div class="cdd-trigger" id="cdd-show-deleted-trigger">
+            <span class="cdd-selected-label">Show Active</span>
+            <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </div>
+          <div class="cdd-list" id="cdd-show-deleted-list">
+            <div class="cdd-option selected" data-value="false">Show Active</div>
+            <div class="cdd-option" data-value="true">Show Deleted</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Refresh -->
+      <div class="filter-group">
+        <span class="filter-label">&nbsp;</span>
+        <button id="btnRefresh" class="btn-icon">↻ Refresh</button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════ TABLE ══════════════ -->
+  <div class="card overflow-hidden mb-5">
+    <div id="loadingOverlay" class="flex items-center justify-center py-20 hidden">
+      <div class="flex flex-col items-center gap-3">
+        <div class="spinner"></div>
+        <span class="text-slate-400 text-base font-medium">Loading items…</span>
+      </div>
+    </div>
+    <div id="emptyState" class="flex flex-col items-center justify-center py-20 hidden">
+      <span class="text-5xl mb-4">📦</span>
+      <p class="text-slate-500 font-semibold text-lg">No items found</p>
+      <p class="text-slate-400 text-base mt-1">Try adjusting your search or filters</p>
+    </div>
+    <div id="tableWrapper" class="overflow-x-auto">
+      <table class="w-full min-w-[900px]">
+        <thead>
+          <tr>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider w-8">#</th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item Name</th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Brand</th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item Type</th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item Status</th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">SN Number</th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Created</th>
+            <th class="text-right px-5 py-4 font-bold text-slate-500 uppercase tracking-wider w-[160px]">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ══════════════ PAGINATION ══════════════ -->
+  <div id="paginationWrapper" class="flex flex-wrap items-center justify-between gap-3 mb-8">
+    <p id="pageInfo" class="text-slate-400 text-sm"></p>
+    <div id="pageButtons" class="flex gap-1.5 flex-wrap"></div>
+  </div>
+
+  <!-- ══════════════ DELETE MODAL ══════════════ -->
+  <div id="deleteModal" class="modal-overlay hidden">
+    <div class="bg-white rounded-2xl w-full max-w-sm mx-4 p-6 shadow-2xl text-center" style="border:1px solid #fecdd3;">
+      <div class="w-14 h-14 bg-rose-50 rounded-full flex items-center justify-center mx-auto mb-4">
+        <span class="text-3xl">🗑️</span>
+      </div>
+      <h2 class="text-lg font-bold text-slate-800 mb-1">Delete Item</h2>
+      <p class="text-slate-500 text-base mb-6">
+        Are you sure you want to delete <strong id="deleteItemName" class="text-slate-700"></strong>?
+        This action cannot be undone.
+      </p>
+      <div class="flex gap-3">
+        <button id="confirmDelete"
+          class="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold py-3 rounded-xl transition-all text-base">
+          Yes, Delete
+        </button>
+        <button id="cancelDelete" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer"></div>
+
+  <!-- ══════════════ CUSTOM DROPDOWN INIT ══════════════ -->
+  <script>
+    (function initStaticCustomDropdowns() {
+      // Static dropdowns only (sort, perpage, status filter, filtertype).
+      // The form-level dropdowns (itemtype, status) are wired up dynamically in main.js.
+      const dropdowns = [
+        { wrapperId: 'cdd-status',      triggerId: 'cdd-status-trigger',      listId: 'cdd-status-list',      nativeId: 'filterStatus'    },
+        { wrapperId: 'cdd-filtertype',  triggerId: 'cdd-filtertype-trigger',  listId: 'cdd-filtertype-list',  nativeId: 'filterItemType'  },
+        { wrapperId: 'cdd-sort',        triggerId: 'cdd-sort-trigger',        listId: 'cdd-sort-list',        nativeId: 'sortSelect'      },
+        { wrapperId: 'cdd-perpage',     triggerId: 'cdd-perpage-trigger',     listId: 'cdd-perpage-list',     nativeId: 'perPageSelect'   },
+        { wrapperId: 'cdd-show-deleted', triggerId: 'cdd-show-deleted-trigger', listId: 'cdd-show-deleted-list', nativeId: 'filterDeleted' },
+        { wrapperId: 'cdd-form-itemtype', triggerId: 'cdd-form-itemtype-trigger', listId: 'cdd-form-itemtype-list', nativeId: 'f_item_type' },
+        { wrapperId: 'cdd-form-status', triggerId: 'cdd-form-status-trigger', listId: 'cdd-form-status-list', nativeId: 'f_item_status'  },
+      ];
+
+      let openList = null;
+
+      dropdowns.forEach(({ wrapperId, triggerId, listId, nativeId }) => {
+        const trigger = document.getElementById(triggerId);
+        const list    = document.getElementById(listId);
+        const native  = document.getElementById(nativeId);
+        if (!trigger || !list || !native) return;
+
+        const label = trigger.querySelector('.cdd-selected-label');
+
+        // Toggle open/close
+        trigger.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const isOpen = list.classList.contains('open');
+          // Close any other open dropdown
+          if (openList && openList !== list) {
+            openList.classList.remove('open');
+            openList.previousElementSibling?.classList.remove('active');
+          }
+          list.classList.toggle('open', !isOpen);
+          trigger.classList.toggle('active', !isOpen);
+          openList = !isOpen ? list : null;
+        });
+
+        // Option click
+        list.addEventListener('click', (e) => {
+          const opt = e.target.closest('.cdd-option');
+          if (!opt) return;
+          const val = opt.dataset.value;
+          const text = opt.textContent.trim();
+
+          // Update selection styling
+          list.querySelectorAll('.cdd-option').forEach(o => o.classList.remove('selected'));
+          opt.classList.add('selected');
+          label.textContent = text;
+          native.value = val;
+
+          // Fire change event so main.js listeners react
+          native.dispatchEvent(new Event('change'));
+
+          list.classList.remove('open');
+          trigger.classList.remove('active');
+          openList = null;
+        });
+      });
+
+      // Close on outside click
+      document.addEventListener('click', () => {
+        if (openList) {
+          openList.classList.remove('open');
+          openList.previousElementSibling?.classList.remove('active');
+          openList = null;
+        }
+      });
+
+      // Expose a helper so main.js can programmatically update dropdown labels & selected options
+      window.cddSetValue = function(triggerId, listId, nativeId, value, label) {
+        const trigger = document.getElementById(triggerId);
+        const list    = document.getElementById(listId);
+        const native  = document.getElementById(nativeId);
+        if (!trigger || !list || !native) return;
+
+        const lbl = trigger.querySelector('.cdd-selected-label');
+        if (lbl) lbl.textContent = label;
+        native.value = value;
+
+        list.querySelectorAll('.cdd-option').forEach(o => {
+          o.classList.toggle('selected', o.dataset.value === value);
+        });
+      };
+
+      // Expose helper to rebuild a cdd-list from an array of {value, label}
+      window.cddPopulate = function(triggerId, listId, nativeId, options, placeholder) {
+        const trigger = document.getElementById(triggerId);
+        const list    = document.getElementById(listId);
+        const native  = document.getElementById(nativeId);
+        if (!trigger || !list || !native) return;
+
+        // Clear existing
+        list.innerHTML = '';
+        native.innerHTML = '';
+
+        if (placeholder) {
+          const ph = document.createElement('div');
+          ph.className = 'cdd-option selected';
+          ph.dataset.value = '';
+          ph.textContent = placeholder;
+          list.appendChild(ph);
+
+          const nph = document.createElement('option');
+          nph.value = ''; nph.textContent = placeholder;
+          native.appendChild(nph);
+        }
+
+        options.forEach(({ value, label: optLabel }) => {
+          const opt = document.createElement('div');
+          opt.className = 'cdd-option';
+          opt.dataset.value = value;
+          opt.textContent = optLabel;
+          list.appendChild(opt);
+
+          const nopt = document.createElement('option');
+          nopt.value = value; nopt.textContent = optLabel;
+          native.appendChild(nopt);
+        });
+
+        // Reset trigger label to placeholder
+        const lbl = trigger.querySelector('.cdd-selected-label');
+        if (lbl) lbl.textContent = placeholder || (options[0] && options[0].label) || '';
+      };
+    })();
+  </script>
+
+  <script src="main.js"></script>
+</body>
+
+</html>

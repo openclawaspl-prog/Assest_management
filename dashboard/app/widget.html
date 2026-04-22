@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Asset Assignment Dashboard</title>
+
+  <style>
+    /* ═══════════════════════════════════════════
+       BASE / RESET
+    ═══════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 15px; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+      background: #f0f2f8;
+      color: #1e293b;
+      min-height: 100vh;
+      padding: 22px 20px;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #f0f2f8; }
+    ::-webkit-scrollbar-thumb { background: #c7d2fe; border-radius: 4px; }
+
+    /* ═══════════════════════════════════════════
+       HEADER
+    ═══════════════════════════════════════════ */
+    .dashboard-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 26px;
+    }
+    .header-left h1 {
+      font-size: 1.9rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 60%, #818cf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.2;
+      letter-spacing: -0.5px;
+    }
+    .header-left p {
+      font-size: 0.85rem;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+
+    .last-refresh-badge {
+      font-size: 0.76rem;
+      color: #94a3b8;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 20px;
+      padding: 5px 14px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .refresh-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      animation: pulse-dot 2s infinite;
+    }
+    @keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    .btn-refresh-main {
+      background: linear-gradient(135deg, #4f46e5, #6366f1);
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.85rem;
+      border-radius: 10px;
+      padding: 9px 18px;
+      border: none;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 8px rgba(79,70,229,0.3);
+    }
+    .btn-refresh-main:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(79,70,229,0.4); }
+    .btn-refresh-main:active { transform: scale(0.97); }
+    .btn-refresh-main svg { transition: transform 0.55s; }
+    .btn-refresh-main.spinning svg { transform: rotate(360deg); }
+
+    /* ═══════════════════════════════════════════
+       SHARED CARD
+    ═══════════════════════════════════════════ */
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04), 0 4px 18px rgba(99,102,241,0.06);
+      transition: transform 0.22s, box-shadow 0.22s;
+    }
+
+    /* ═══════════════════════════════════════════
+       SECTION TITLE
+    ═══════════════════════════════════════════ */
+    .section-title {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: #94a3b8;
+      margin-bottom: 11px;
+    }
+
+    /* ═══════════════════════════════════════════
+       KPI CARDS
+    ═══════════════════════════════════════════ */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    @media (max-width:1100px){ .kpi-grid{ grid-template-columns:repeat(3,1fr); } }
+    @media (max-width:680px) { .kpi-grid{ grid-template-columns:repeat(2,1fr); } }
+    @media (max-width:430px) { .kpi-grid{ grid-template-columns:1fr; } }
+
+    .kpi-card {
+      padding: 18px;
+      border-radius: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content:'';
+      position:absolute;
+      top:0;left:0;right:0;
+      height:3px;
+      border-radius:16px 16px 0 0;
+    }
+    .kpi-card:hover { transform:translateY(-4px); box-shadow: 0 12px 36px rgba(0,0,0,0.11); }
+
+    .kpi-indigo::before  { background:linear-gradient(90deg,#4f46e5,#818cf8); }
+    .kpi-blue::before    { background:linear-gradient(90deg,#2563eb,#60a5fa); }
+    .kpi-green::before   { background:linear-gradient(90deg,#059669,#34d399); }
+    .kpi-amber::before   { background:linear-gradient(90deg,#d97706,#fbbf24); }
+    .kpi-purple::before  { background:linear-gradient(90deg,#7c3aed,#c084fc); }
+
+    .kpi-icon-wrap {
+      width:44px; height:44px;
+      border-radius:11px;
+      display:flex; align-items:center; justify-content:center;
+      margin-bottom:13px;
+    }
+    .kpi-indigo .kpi-icon-wrap { background:#eef2ff; color:#4f46e5; }
+    .kpi-blue   .kpi-icon-wrap { background:#eff6ff; color:#2563eb; }
+    .kpi-green  .kpi-icon-wrap { background:#f0fdf4; color:#059669; }
+    .kpi-amber  .kpi-icon-wrap { background:#fffbeb; color:#d97706; }
+    .kpi-purple .kpi-icon-wrap { background:#faf5ff; color:#7c3aed; }
+
+    .kpi-label {
+      font-size:0.68rem; font-weight:700;
+      text-transform:uppercase; letter-spacing:.07em;
+      color:#94a3b8; margin-bottom:5px;
+    }
+    .kpi-value {
+      font-size:2.2rem; font-weight:800;
+      line-height:1; margin-bottom:5px;
+      transition:all .4s;
+      min-height:2.2rem;
+    }
+    .kpi-indigo .kpi-value  { color:#4f46e5; }
+    .kpi-blue   .kpi-value  { color:#2563eb; }
+    .kpi-green  .kpi-value  { color:#059669; }
+    .kpi-amber  .kpi-value  { color:#d97706; }
+    .kpi-purple .kpi-value  { color:#7c3aed; }
+
+    .kpi-sub { font-size:0.72rem; color:#94a3b8; font-weight:500; display:flex; align-items:center; gap:4px; }
+
+    /* Trend Indicators */
+    .trend { font-size: 0.7rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 2px; }
+    .trend-up { background: #dcfce7; color: #15803d; }
+    .trend-down { background: #fee2e2; color: #b91c1c; }
+    .trend-neutral { background: #f1f5f9; color: #64748b; }
+
+    /* skeleton */
+    .skeleton {
+      display:inline-block;
+      background:linear-gradient(90deg,#f1f5f9 25%,#e2e8f0 50%,#f1f5f9 75%);
+      background-size:200% 100%;
+      animation:shimmer 1.4s infinite;
+      border-radius:6px;
+      height:34px; width:64px;
+    }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+    /* ═══════════════════════════════════════════
+       QUICK ACTION BUTTONS
+    ═══════════════════════════════════════════ */
+    .qa-grid {
+      display:grid;
+      grid-template-columns:repeat(4,1fr);
+      gap:13px;
+      margin-bottom:22px;
+    }
+    @media (max-width:900px) { .qa-grid{ grid-template-columns:repeat(2,1fr); } }
+    @media (max-width:480px) { .qa-grid{ grid-template-columns:1fr; } }
+
+    .qa-btn {
+      display:flex; align-items:center; gap:13px;
+      padding:17px 18px;
+      border-radius:14px;
+      border:1.5px solid #e2e8f0;
+      background:#fff;
+      cursor:pointer; text-align:left;
+      transition:all 0.22s cubic-bezier(.4,0,.2,1);
+      box-shadow:0 1px 4px rgba(0,0,0,0.04);
+    }
+    .qa-btn:hover { transform:translateY(-3px); border-color:transparent; }
+    .qa-btn:active { transform:translateY(-1px) scale(0.99); }
+
+    .qa-indigo:hover { box-shadow:0 10px 28px rgba(79,70,229,0.22); border-color:#c7d2fe; }
+    .qa-indigo .qa-icon-wrap { background:#eef2ff; color:#4f46e5; }
+    .qa-indigo .qa-label { color:#4f46e5; }
+
+    .qa-teal:hover { box-shadow:0 10px 28px rgba(20,184,166,0.22); border-color:#99f6e4; }
+    .qa-teal .qa-icon-wrap { background:#f0fdfa; color:#0d9488; }
+    .qa-teal .qa-label { color:#0d9488; }
+
+    .qa-violet:hover { box-shadow:0 10px 28px rgba(124,58,237,0.22); border-color:#ddd6fe; }
+    .qa-violet .qa-icon-wrap { background:#faf5ff; color:#7c3aed; }
+    .qa-violet .qa-label { color:#7c3aed; }
+
+    .qa-rose:hover { box-shadow:0 10px 28px rgba(225,29,72,0.18); border-color:#fecdd3; }
+    .qa-rose .qa-icon-wrap { background:#fff1f2; color:#e11d48; }
+    .qa-rose .qa-label { color:#e11d48; }
+
+    .qa-icon-wrap {
+      width:42px; height:42px; border-radius:11px;
+      display:flex; align-items:center; justify-content:center;
+      flex-shrink:0; transition:transform 0.2s;
+    }
+    .qa-btn:hover .qa-icon-wrap { transform:scale(1.1) rotate(-4deg); }
+
+    .qa-text { flex:1; }
+    .qa-label { font-size:0.88rem; font-weight:700; display:block; }
+    .qa-desc { font-size:0.72rem; color:#94a3b8; margin-top:2px; display:block; }
+    .qa-arrow { color:#cbd5e1; transition:transform .2s,color .2s; flex-shrink:0; }
+    .qa-btn:hover .qa-arrow { transform:translateX(3px); color:#94a3b8; }
+
+    /* ═══════════════════════════════════════════
+       CHARTS LAYOUT
+    ═══════════════════════════════════════════ */
+    .charts-row {
+      display:grid;
+      grid-template-columns:1.8fr 1fr;
+      gap:18px;
+      margin-bottom:18px;
+    }
+    @media (max-width:880px) { .charts-row{ grid-template-columns:1fr; } }
+
+    .items-chart-row {
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:18px;
+      margin-bottom:22px;
+    }
+    @media (max-width:880px) { .items-chart-row{ grid-template-columns:1fr; } }
+
+    .chart-card { padding:22px; }
+    .chart-card-header { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:18px; }
+    .chart-card-header h2 { font-size:0.97rem; font-weight:700; color:#1e293b; }
+    .chart-card-header p  { font-size:0.74rem; color:#94a3b8; margin-top:2px; }
+    .chart-pill {
+      font-size:0.68rem; font-weight:600;
+      padding:4px 11px; border-radius:20px; border:1px solid;
+      white-space:nowrap;
+    }
+    .chart-pill-indigo { background:#eef2ff; color:#4f46e5; border-color:#c7d2fe; }
+    .chart-pill-purple { background:#faf5ff; color:#7c3aed; border-color:#ddd6fe; }
+    .chart-pill-teal   { background:#f0fdfa; color:#0d9488; border-color:#99f6e4; }
+
+    /* Canvas wrappers */
+    .canvas-wrap { position:relative; width:100%; }
+    #barCanvasWrap  { height:260px; }
+    #donutCanvasWrap{ height:220px; }
+    #lineCanvasWrap { height:210px; }
+
+    canvas { display:block; }
+
+    /* Donut legend */
+    .donut-legend { display:flex; flex-direction:column; gap:7px; margin-top:14px; }
+    .legend-item { display:flex; align-items:center; gap:9px; font-size:0.82rem; color:#475569; font-weight:500; }
+    .legend-dot { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
+    .legend-count { margin-left:auto; font-weight:700; color:#1e293b; }
+    .legend-pct { font-weight:400; color:#94a3b8; font-size:0.74rem; margin-left:3px; }
+
+    /* ═══════════════════════════════════════════
+       HORIZONTAL BARS (Items by type)
+    ═══════════════════════════════════════════ */
+    .hbar-list { display:flex; flex-direction:column; gap:11px; }
+    .hbar-head { display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; font-weight:600; color:#475569; margin-bottom:3px; }
+    .hbar-track { height:8px; background:#f1f5f9; border-radius:99px; overflow:hidden; }
+    .hbar-fill  { height:100%; border-radius:99px; transition:width .85s cubic-bezier(.4,0,.2,1); }
+
+    /* ═══════════════════════════════════════════
+       MINI STATS (bottom)
+    ═══════════════════════════════════════════ */
+    .bottom-row {
+      display:grid;
+      grid-template-columns:repeat(3,1fr);
+      gap:14px;
+      margin-bottom:22px;
+    }
+    @media (max-width:700px){ .bottom-row{ grid-template-columns:1fr; } }
+
+    .mini-stat-card { padding:17px 19px; display:flex; align-items:center; gap:13px; }
+    .mini-stat-icon { width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
+    .mini-stat-body { flex:1; }
+    .mini-stat-label { font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#94a3b8; }
+    .mini-stat-value { font-size:1.45rem; font-weight:800; line-height:1.2; min-height:1.45rem; }
+    .mini-stat-sub   { font-size:0.69rem; color:#94a3b8; }
+
+    /* ═══════════════════════════════════════════
+       GLOBAL LOADER
+    ═══════════════════════════════════════════ */
+    #globalLoader {
+      position:fixed; inset:0;
+      background:rgba(240,242,248,0.9);
+      backdrop-filter:blur(6px);
+      z-index:999;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+      transition:opacity .4s;
+    }
+    #globalLoader.hidden { opacity:0; pointer-events:none; }
+    .loader-ring {
+      width:50px; height:50px;
+      border:4px solid #e0e7ff; border-top-color:#6366f1;
+      border-radius:50%; animation:spin .8s linear infinite;
+    }
+    @keyframes spin{ to{transform:rotate(360deg)} }
+    .loader-text { font-size:0.9rem; font-weight:600; color:#4f46e5; }
+
+    /* ═══════════════════════════════════════════
+       TOOLTIP
+    ═══════════════════════════════════════════ */
+    #chartTooltip {
+      position:fixed;
+      background:#1e293b; color:#fff;
+      border-radius:10px; padding:10px 14px;
+      font-size:0.8rem; font-weight:500;
+      pointer-events:none; z-index:500;
+      opacity:0; transition:opacity .15s;
+      box-shadow:0 8px 24px rgba(0,0,0,0.25);
+      min-width:140px;
+    }
+    #chartTooltip.visible { opacity:1; }
+    #chartTooltip .tt-label { font-size:0.72rem; color:#94a3b8; margin-bottom:3px; }
+    #chartTooltip .tt-value { font-size:1.05rem; font-weight:800; }
+    #chartTooltip .tt-pct   { font-size:0.72rem; color:#a5b4fc; margin-top:2px; }
+
+    /* ═══════════════════════════════════════════
+       TOAST
+    ═══════════════════════════════════════════ */
+    #toastContainer {
+      position:fixed; bottom:1.4rem; right:1.4rem;
+      z-index:1000; display:flex; flex-direction:column; gap:7px;
+    }
+    .toast {
+      min-width:260px; padding:11px 16px;
+      border-radius:11px; font-size:0.88rem; font-weight:500;
+      color:#fff; display:flex; align-items:center; gap:8px;
+      animation:slideInToast .3s ease forwards;
+      box-shadow:0 8px 28px rgba(0,0,0,0.15);
+    }
+    .toast.success { background:linear-gradient(135deg,#059669,#10b981); }
+    .toast.error   { background:linear-gradient(135deg,#dc2626,#ef4444); }
+    .toast.info    { background:linear-gradient(135deg,#4f46e5,#818cf8); }
+    @keyframes slideInToast { from{transform:translateX(120%);opacity:0} to{transform:translateX(0);opacity:1} }
+
+    .footer-note {
+      text-align:center; font-size:0.72rem; color:#cbd5e1;
+      margin-top:4px; padding-bottom:6px;
+    }
+  </style>
+</head>
+<body>
+  <script src="widget-sdk.js"></script>
+
+  <!-- ════════ GLOBAL LOADER ════════ -->
+  <div id="globalLoader">
+    <div class="loader-ring"></div>
+    <span class="loader-text">Loading Dashboard…</span>
+  </div>
+
+  <!-- ════════ HEADER ════════ -->
+  <div class="dashboard-header">
+    <div class="header-left">
+      <h1>Asset Dashboard</h1>
+      <p>Real-time overview of your asset assignment system</p>
+    </div>
+    <div class="header-right">
+      <div class="last-refresh-badge">
+        <span class="refresh-dot"></span>
+        <span id="lastRefreshLabel">Loading…</span>
+      </div>
+      <button class="btn-refresh-main" id="btnRefreshAll">
+        <svg id="refreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12a10 10 0 1 0 2.5-6.5"/><path d="M2 4v4h4"/>
+        </svg>
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  <!-- ════════ SECTION 1: KPI CARDS ════════ -->
+  <p class="section-title">Key Performance Indicators</p>
+  <div class="kpi-grid">
+
+    <div class="card kpi-card kpi-indigo">
+      <div class="kpi-icon-wrap">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 3v6"/><path d="M15 3v6"/>
+        </svg>
+      </div>
+      <div class="kpi-label">Total Assignments</div>
+      <div class="kpi-value" id="kv-total"><span class="skeleton"></span></div>
+      <div class="kpi-sub" id="ks-total">Loading...</div>
+    </div>
+
+    <div class="card kpi-card kpi-blue">
+      <div class="kpi-icon-wrap">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+        </svg>
+      </div>
+      <div class="kpi-label">Active Assignments</div>
+      <div class="kpi-value" id="kv-assigned"><span class="skeleton"></span></div>
+      <div class="kpi-sub">
+        <span id="ks-assigned-trend"></span>
+        <span id="ks-assigned">Loading...</span>
+      </div>
+    </div>
+
+    <div class="card kpi-card kpi-green">
+      <div class="kpi-icon-wrap">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg>
+      </div>
+      <div class="kpi-label">Returned Items</div>
+      <div class="kpi-value" id="kv-returned"><span class="skeleton"></span></div>
+      <div class="kpi-sub">
+        <span id="ks-returned-trend"></span>
+        <span id="ks-returned">Loading...</span>
+      </div>
+    </div>
+
+    <div class="card kpi-card kpi-amber">
+      <div class="kpi-icon-wrap">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+        </svg>
+      </div>
+      <div class="kpi-label">Reassigned Items</div>
+      <div class="kpi-value" id="kv-reassigned"><span class="skeleton"></span></div>
+      <div class="kpi-sub">
+        <span id="ks-reassigned-trend"></span>
+        <span id="ks-reassigned">Loading...</span>
+      </div>
+    </div>
+
+    <div class="card kpi-card kpi-purple">
+      <div class="kpi-icon-wrap">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>
+        </svg>
+      </div>
+      <div class="kpi-label">Utilization Rate</div>
+      <div class="kpi-value" id="kv-utilization"><span class="skeleton"></span></div>
+      <div class="kpi-sub" id="ks-utilization">Active vs Capacity</div>
+    </div>
+
+  </div>
+
+  <!-- ════════ SECTION 2: QUICK ACTIONS ════════ -->
+  <p class="section-title">Quick Actions</p>
+  <div class="qa-grid">
+
+    <button class="qa-btn qa-indigo" id="qa-assignments">
+      <div class="qa-icon-wrap">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/>
+        </svg>
+      </div>
+      <div class="qa-text">
+        <span class="qa-label">Add Assignment</span>
+        <span class="qa-desc">Create a new asset assignment</span>
+      </div>
+      <svg class="qa-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+      </svg>
+    </button>
+
+    <button class="qa-btn qa-teal" id="qa-items">
+      <div class="qa-icon-wrap">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>
+        </svg>
+      </div>
+      <div class="qa-text">
+        <span class="qa-label">Add New Item</span>
+        <span class="qa-desc">Register a new inventory item</span>
+      </div>
+      <svg class="qa-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+      </svg>
+    </button>
+
+    <button class="qa-btn qa-violet" id="qa-users">
+      <div class="qa-icon-wrap">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+        </svg>
+      </div>
+      <div class="qa-text">
+        <span class="qa-label">Add New User</span>
+        <span class="qa-desc">Onboard a new system user</span>
+      </div>
+      <svg class="qa-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+      </svg>
+    </button>
+
+    <button class="qa-btn qa-rose" id="qa-itemtypes">
+      <div class="qa-icon-wrap">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/>
+        </svg>
+      </div>
+      <div class="qa-text">
+        <span class="qa-label">Add Item Type</span>
+        <span class="qa-desc">Create a new item category</span>
+      </div>
+      <svg class="qa-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+      </svg>
+    </button>
+
+  </div>
+
+  <!-- ════════ SECTION 3 & 4: MAIN CHARTS ════════ -->
+  <div class="charts-row">
+
+    <!-- Bar Chart -->
+    <div class="card chart-card">
+      <div class="chart-card-header">
+        <div>
+          <h2>Assignments by Status</h2>
+          <p>Distribution across all assignment states</p>
+        </div>
+        <span class="chart-pill chart-pill-indigo">Bar Chart</span>
+      </div>
+      <div class="canvas-wrap" id="barCanvasWrap">
+        <canvas id="barCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- Donut Chart -->
+    <div class="card chart-card">
+      <div class="chart-card-header">
+        <div>
+          <h2>Status Breakdown</h2>
+          <p>Visual proportion by status</p>
+        </div>
+        <span class="chart-pill chart-pill-purple">Donut</span>
+      </div>
+      <div class="canvas-wrap" id="donutCanvasWrap">
+        <canvas id="donutCanvas"></canvas>
+      </div>
+      <div class="donut-legend" id="donutLegend"></div>
+    </div>
+
+  </div>
+
+  <!-- ════════ ITEMS & TREND CHARTS ════════ -->
+  <div class="items-chart-row">
+
+    <!-- Horizontal bars: items by type -->
+    <div class="card chart-card">
+      <div class="chart-card-header">
+        <div>
+          <h2>Items by Type</h2>
+          <p>Inventory count per category</p>
+        </div>
+        <span class="chart-pill chart-pill-teal">Breakdown</span>
+      </div>
+      <div class="hbar-list" id="hbarList"></div>
+    </div>
+
+    <!-- Line Chart -->
+    <div class="card chart-card">
+      <div class="chart-card-header">
+        <div>
+          <h2>Assignment Trend</h2>
+          <p id="lineChartSubtitle">Monthly assignments this year</p>
+        </div>
+        <span class="chart-pill chart-pill-purple">Line</span>
+      </div>
+      <div class="canvas-wrap" id="lineCanvasWrap">
+        <canvas id="lineCanvas"></canvas>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ════════ ADVANCED ANALYTICS SECTION ════════ -->
+  <p class="section-title">Deep Insights</p>
+  <div class="charts-row">
+    <!-- Top Users -->
+    <div class="card chart-card">
+      <div class="chart-card-header">
+        <div>
+          <h2>Top Asset Holders</h2>
+          <p>Users with most currently assigned assets</p>
+        </div>
+        <span class="chart-pill chart-pill-teal">Top 3</span>
+      </div>
+      <div id="topUsersList" class="donut-legend mt-2">
+        <div class="text-slate-400 text-sm italic">Calculating top users...</div>
+      </div>
+    </div>
+
+    <!-- Duration Insights -->
+    <div class="card chart-card">
+      <div class="chart-card-header">
+        <div>
+          <h2>Return Efficiency</h2>
+          <p>Avg days item stays with user before return</p>
+        </div>
+        <span class="chart-pill chart-pill-indigo">Time Insight</span>
+      </div>
+      <div class="flex flex-col items-center justify-center py-6">
+        <div style="font-size: 2.25rem; line-height: 2.5rem; font-weight: 800; color: #4f46e5; margin-bottom: 0.25rem;" id="avgDurationValue">--</div>
+        <div style="font-size: 0.75rem; line-height: 1rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em;">Avg Days Assigned</div>
+        <div style="margin-top: 1rem; width: 100%; background-color: #f1f5f9; border-radius: 9999px; height: 0.5rem; overflow: hidden;">
+            <div id="durationProgress" style="background-color: #6366f1; height: 0.5rem; border-radius: 9999px; transition: width 1s; width: 0%;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════ MINI STATS ════════ -->
+  <p class="section-title">System Totals</p>
+  <div class="bottom-row">
+
+    <div class="card mini-stat-card">
+      <div class="mini-stat-icon" style="background:#eef2ff;">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+        </svg>
+      </div>
+      <div class="mini-stat-body">
+        <div class="mini-stat-label">Total Users</div>
+        <div class="mini-stat-value" id="ms-users" style="color:#4f46e5;"><span class="skeleton" style="height:24px;width:44px;"></span></div>
+        <div class="mini-stat-sub">Active system users</div>
+      </div>
+    </div>
+
+    <div class="card mini-stat-card">
+      <div class="mini-stat-icon" style="background:#f0fdf4;">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+          <path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>
+        </svg>
+      </div>
+      <div class="mini-stat-body">
+        <div class="mini-stat-label">Total Items</div>
+        <div class="mini-stat-value" id="ms-items" style="color:#059669;"><span class="skeleton" style="height:24px;width:44px;"></span></div>
+        <div class="mini-stat-sub">In inventory</div>
+      </div>
+    </div>
+
+    <div class="card mini-stat-card">
+      <div class="mini-stat-icon" style="background:#faf5ff;">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/>
+          <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+          <path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/>
+        </svg>
+      </div>
+      <div class="mini-stat-body">
+        <div class="mini-stat-label">Item Types</div>
+        <div class="mini-stat-value" id="ms-itemtypes" style="color:#7c3aed;"><span class="skeleton" style="height:24px;width:44px;"></span></div>
+        <div class="mini-stat-sub">Registered categories</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="footer-note">Asset Assignment Dashboard &nbsp;·&nbsp; Powered by Zoho Creator</div>
+
+  <!-- Custom tooltip -->
+  <div id="chartTooltip">
+    <div class="tt-label" id="tt-label"></div>
+    <div class="tt-value" id="tt-value"></div>
+    <div class="tt-pct"   id="tt-pct"></div>
+  </div>
+
+  <div id="toastContainer"></div>
+
+  <script src="widget-sdk.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

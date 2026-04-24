@@ -62,6 +62,15 @@
   let originalRowData = {};
   let editedRowData = {};
 
+  // Column Header Sort & Filter State
+  let colSorts = [];
+  let colStatusFilter = "";
+  let columnFilters = {
+    itemName: "",
+    brand: "",
+    itemType: ""
+  };
+
   // Tracks the selected value for the form's custom dropdowns
   let formItemTypeValue = "";
   let formItemTypeLabel = "";
@@ -84,7 +93,6 @@
   const filterStatus = $("filterStatus");
   const filterItemType = $("filterItemType");
   const filterDeleted = $("filterDeleted");
-  const sortSelect = $("sortSelect");
   const perPageSelect = $("perPageSelect");
   const btnRefresh = $("btnRefresh");
 
@@ -209,13 +217,13 @@
     );
 
     // Filter dropdown
-    const filterOpts = [{ value: "", label: "All Statuses" }, ...statusOptions];
+    const filterOpts = [{ value: "", label: "All Status" }, ...statusOptions];
     window.cddPopulate(
       "cdd-status-trigger",
       "cdd-status-list",
       "filterStatus",
-      filterOpts.slice(1),  // all except "All Statuses" (already seeded as placeholder)
-      "All Statuses"
+      filterOpts.slice(1),  // all except "All Status" (already seeded as placeholder)
+      "All Status"
     );
 
     // Reset selected state for filter
@@ -274,30 +282,34 @@
       const response = await ZOHO.CREATOR.DATA.getRecords({
         app_name: CONFIG.app_name,
         report_name: CONFIG.item_types_report,
-        criteria: '(Delete_Flag == "false" && Status=="Active")',
+        criteria: '(Delete_Flag == "false")',
         max_records: 200,
       });
 
       const data = (response && response.data) ? response.data : [];
       itemTypesMap = {};
       itemTypesList = [];
+      const activeItemTypesList = [];
       console.log(data);
       data.forEach(rec => {
-        itemTypesMap[rec.ID] = rec.item_type_name || rec.Item_Type_Name || "";
-        // Filtering is now handled by API criteria, but we map for consumption
-        itemTypesList.push({ value: rec.ID, label: rec.item_type_name || rec.Item_Type_Name || rec.ID });
+        const name = rec.item_type_name || rec.Item_Type_Name || rec.ID;
+        itemTypesMap[rec.ID] = name;
+        itemTypesList.push({ value: rec.ID, label: name });
+        if (rec.Status === "Active" || rec.status === "Active") {
+          activeItemTypesList.push({ value: rec.ID, label: name });
+        }
       });
 
-      // Populate form lookup dropdown
+      // Populate form lookup dropdown (ONLY ACTIVE TYPES)
       window.cddPopulate(
         "cdd-form-itemtype-trigger",
         "cdd-form-itemtype-list",
         "f_item_type",
-        itemTypesList,
+        activeItemTypesList,
         "Select item type…"
       );
 
-      // Populate filter dropdown
+      // Populate filter dropdown (ALL TYPES so old records can be filtered)
       window.cddPopulate(
         "cdd-filtertype-trigger",
         "cdd-filtertype-list",
@@ -435,7 +447,6 @@
     const searchText = searchInput.value.trim().toLowerCase();
     const statusVal = filterStatus.value;
     const itemTypeVal = filterItemType.value;
-    const sortVal = sortSelect.value;
 
     // Step 0 - Filter soft deleted from memory
     let result = allRecords.filter(r => {
@@ -445,16 +456,30 @@
 
     // Step 1 – Other filters
     result = result.filter(r => {
-      // Status filter
+      // Top bar Status filter
       if (statusVal) {
         const rStatus = getRecordStatus(r);
         if (rStatus.toLowerCase() !== statusVal.toLowerCase()) return false;
       }
-      // Item Type filter
+      // Top bar Item Type filter
       if (itemTypeVal) {
         const rTypeId = getRecordItemTypeId(r);
         if (rTypeId !== itemTypeVal) return false;
       }
+
+      // Column Status Filter
+      if (colStatusFilter) {
+        const rStatus = getRecordStatus(r);
+        if (rStatus.toLowerCase() !== colStatusFilter.toLowerCase()) return false;
+      }
+      // Column Value Filters
+      if (columnFilters.itemName && (r.item_name || "") !== columnFilters.itemName) return false;
+      if (columnFilters.brand && (r.brand || "") !== columnFilters.brand) return false;
+      if (columnFilters.itemType) {
+        const typeName = getRecordItemTypeName(r);
+        if (typeName !== columnFilters.itemType) return false;
+      }
+
       return true;
     });
 
@@ -473,27 +498,111 @@
     }
 
     result.sort((a, b) => {
-      switch (sortVal) {
-        case "newest":
-          return new Date(b.Added_Time || 0) - new Date(a.Added_Time || 0);
-        case "oldest":
-          return new Date(a.Added_Time || 0) - new Date(b.Added_Time || 0);
-        case "name_az":
-          return (a.item_name || "").localeCompare(b.item_name || "");
-        case "name_za":
-          return (b.item_name || "").localeCompare(a.item_name || "");
-        case "brand_az":
-          return (a.brand || "").localeCompare(b.brand || "");
-        default:
-          return 0;
+      // 1) Evaluate multi-column header sorts if present
+      if (colSorts.length > 0) {
+        for (const s of colSorts) {
+          let cmp = 0;
+          if (s === "name_asc" || s === "name_desc") {
+            const vA = a.item_name || "";
+            const vB = b.item_name || "";
+            cmp = vA.localeCompare(vB);
+            if (s === "name_desc") cmp = -cmp;
+          } else if (s === "brand_asc" || s === "brand_desc") {
+            const vA = a.brand || "";
+            const vB = b.brand || "";
+            cmp = vA.localeCompare(vB);
+            if (s === "brand_desc") cmp = -cmp;
+          } else if (s === "itemType_asc" || s === "itemType_desc") {
+            const vA = getRecordItemTypeName(a);
+            const vB = getRecordItemTypeName(b);
+            cmp = vA.localeCompare(vB);
+            if (s === "itemType_desc") cmp = -cmp;
+          } else if (s === "sn_asc" || s === "sn_desc") {
+            const vA = String(a.SN_Number || "");
+            const vB = String(b.SN_Number || "");
+            cmp = vA.localeCompare(vB);
+            if (s === "sn_desc") cmp = -cmp;
+          } else if (s === "created_asc" || s === "created_desc") {
+            const dA = new Date(a.Added_Time || a.Created_Time || 0);
+            const dB = new Date(b.Added_Time || b.Created_Time || 0);
+            cmp = dA - dB;
+            if (s === "created_desc") cmp = -cmp;
+          } else if (s === "status_asc" || s === "status_desc") {
+            const vA = getRecordStatus(a) || "";
+            const vB = getRecordStatus(b) || "";
+            cmp = vA.localeCompare(vB);
+            if (s === "status_desc") cmp = -cmp;
+          }
+          if (cmp !== 0) return cmp;
+        }
+        return 0;
       }
+
+      // 2) Fallback default sort when no header sort selected
+      return new Date(b.Added_Time || b.Created_Time || 0) - new Date(a.Added_Time || a.Created_Time || 0);
     });
 
     filteredRecords = result;
     currentPage = 1;
     updateStats();
+    syncColumnFilterUI();
     renderTable();
     renderPagination();
+  }
+
+  /* ────────────────────────────────────────────
+     ⑫.5 COLUMN HEADER FILTER LOGIC
+  ──────────────────────────────────────────── */
+  function _extractColumnValue(r, col) {
+    switch (col) {
+      case "itemName": return r.item_name || "—";
+      case "brand": return r.brand || "—";
+      case "itemType": return getRecordItemTypeName(r) || "—";
+      default: return "";
+    }
+  }
+
+  function populateColumnFilters() {
+    const cols = ["itemName", "brand", "itemType"];
+    cols.forEach(col => {
+      const dropdown = document.getElementById(`colFilter-${col}`);
+      if (!dropdown) return;
+
+      const optionsContainer = dropdown.querySelector(".col-filter-options");
+      if (!optionsContainer) return;
+
+      const uniqueVals = new Set();
+      allRecords.forEach(r => {
+        const val = _extractColumnValue(r, col);
+        if (val && val !== "—") uniqueVals.add(val);
+      });
+
+      const sorted = Array.from(uniqueVals).sort((a, b) => a.localeCompare(b));
+
+      optionsContainer.innerHTML = "";
+
+      const allOpt = document.createElement("div");
+      allOpt.className = `col-filter-option${!columnFilters[col] ? " selected" : ""}`;
+      allOpt.textContent = `All`;
+      allOpt.dataset.action = "valFilter";
+      allOpt.dataset.value = "";
+      optionsContainer.appendChild(allOpt);
+
+      sorted.forEach(val => {
+        const opt = document.createElement("div");
+        opt.className = `col-filter-option${columnFilters[col] === val ? " selected" : ""}`;
+        opt.textContent = val;
+        opt.dataset.action = "valFilter";
+        opt.dataset.value = val;
+        optionsContainer.appendChild(opt);
+      });
+    });
+  }
+
+  function syncColumnFilterUI() {
+    document.querySelectorAll('.inline-sort-btn[data-inline-sort]').forEach((btn) => {
+      btn.classList.toggle('active', colSorts.includes(btn.dataset.inlineSort));
+    });
   }
 
   /* ────────────────────────────────────────────
@@ -650,7 +759,7 @@
             <span class="text-slate-700 font-medium">${escapeHtml(typeName)}</span>
           </td>
           <td class="px-5 py-3.5">
-            <span class="px-3 py-1 rounded-full text-xs font-semibold status-badge-clickable"
+            <span class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap inline-block status-badge-clickable"
                   style="border: 1px solid transparent; ${badgeStyle}"
                   data-id="${escapeHtml(record.ID)}"
                   data-status="${escapeHtml(recStatus)}"
@@ -1111,6 +1220,31 @@
   /* ────────────────────────────────────────────
      ㉑ EVENT LISTENERS – Controls
   ──────────────────────────────────────────── */
+
+  // Wire up inline header sort arrows
+  (function initColumnFilters() {
+    document.querySelectorAll('.inline-sort-btn[data-inline-sort]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sortKey = btn.dataset.inlineSort;
+        const prefix = `${sortKey.split('_')[0]}_`;
+
+        const existingIdx = colSorts.findIndex((s) => s.startsWith(prefix));
+        if (existingIdx !== -1) {
+          if (colSorts[existingIdx] === sortKey) {
+            colSorts.splice(existingIdx, 1);
+          } else {
+            colSorts[existingIdx] = sortKey;
+          }
+        } else {
+          colSorts.push(sortKey);
+        }
+
+        applyFiltersAndRender();
+      });
+    });
+  })();
+
   let searchDebounceTimer;
   searchInput.addEventListener("input", () => {
     clearTimeout(searchDebounceTimer);
@@ -1119,7 +1253,6 @@
 
   filterStatus.addEventListener("change", applyFiltersAndRender);
   filterItemType.addEventListener("change", applyFiltersAndRender);
-  sortSelect.addEventListener("change", applyFiltersAndRender);
 
   perPageSelect.addEventListener("change", () => {
     perPage = parseInt(perPageSelect.value, 10);

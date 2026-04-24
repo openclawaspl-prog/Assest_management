@@ -13,6 +13,8 @@
     app_name: "asset-assignment-management",
     report_name: "item_types_Report",
     form_name: "item_types",
+    assignments_report: "assignments_Report",
+    items_report: "items_Report",
   };
 
   /* ────────────────────────────────────────────
@@ -20,11 +22,18 @@
   ──────────────────────────────────────────── */
   let allRecords = [];
   let filteredRecords = [];
+  let colSorts = [];
   let currentPage = 1;
   let perPage = 10;
   let deleteTargetId = null;
   let deleteTargetName = "";
   let isShowingDeleted = false;
+  let assignedUsersModal = null;
+  let assignedUsersName = null;
+  let assignedUsersList = null;
+  let assignedUsersCancelBtn = null;
+  let assignedUsersRemoveBtn = null;
+  let pendingAssignedUsersAction = null;
 
   const CACHE_KEY = `cache_${CONFIG.report_name}`;
   const SYNC_KEY = `last_sync_${CONFIG.report_name}`;
@@ -53,7 +62,6 @@
   const searchInput = $("searchInput");
   const filterStatus = $("filterStatus");
   const filterDeleted = $("filterDeleted");
-  const sortSelect = $("sortSelect");
   const perPageSelect = $("perPageSelect");
   const btnRefresh = $("btnRefresh");
   // const addItemTypeForm = $("addItemTypeForm");
@@ -356,7 +364,6 @@
   function applyFiltersAndRender() {
     const searchText = searchInput.value.trim().toLowerCase();
     const statusVal = filterStatus.value;
-    const sortVal = sortSelect.value;
 
     // Step 0 - Filter soft deleted from memory
     let result = allRecords.filter(r => {
@@ -383,26 +390,85 @@
       });
     }
 
+    const activeSorts = colSorts.length > 0 ? colSorts : ["created_desc"];
+
     result.sort((a, b) => {
-      switch (sortVal) {
-        case "newest":
-          return new Date(b.Added_Time || 0) - new Date(a.Added_Time || 0);
-        case "oldest":
-          return new Date(a.Added_Time || 0) - new Date(b.Added_Time || 0);
-        case "name_az":
-          return (a.item_type_name || "").localeCompare(b.item_type_name || "");
-        case "name_za":
-          return (b.item_type_name || "").localeCompare(a.item_type_name || "");
-        default:
-          return 0;
+      for (const sortKey of activeSorts) {
+        let cmp = 0;
+        switch (sortKey) {
+          case "created_desc":
+            cmp = new Date(b.Added_Time || 0) - new Date(a.Added_Time || 0);
+            break;
+          case "created_asc":
+            cmp = new Date(a.Added_Time || 0) - new Date(b.Added_Time || 0);
+            break;
+          case "name_asc":
+            cmp = (a.item_type_name || "").localeCompare(b.item_type_name || "");
+            break;
+          case "name_desc":
+            cmp = (b.item_type_name || "").localeCompare(a.item_type_name || "");
+            break;
+          case "description_asc":
+            cmp = (a.description || "").localeCompare(b.description || "");
+            break;
+          case "description_desc":
+            cmp = (b.description || "").localeCompare(a.description || "");
+            break;
+          case "status_asc":
+            cmp = String(a.Status || a.status || "").localeCompare(String(b.Status || b.status || ""));
+            break;
+          case "status_desc":
+            cmp = String(b.Status || b.status || "").localeCompare(String(a.Status || a.status || ""));
+            break;
+          case "code_asc":
+            cmp = String(a.Item_Type_Code || "").localeCompare(String(b.Item_Type_Code || ""));
+            break;
+          case "code_desc":
+            cmp = String(b.Item_Type_Code || "").localeCompare(String(a.Item_Type_Code || ""));
+            break;
+          default:
+            cmp = 0;
+        }
+        if (cmp !== 0) return cmp;
       }
+      return 0;
     });
 
     filteredRecords = result;
     currentPage = 1;
     updateStats();
+    syncInlineSortButtons();
     renderTable();
     renderPagination();
+  }
+
+  function syncInlineSortButtons() {
+    document.querySelectorAll('.inline-sort-btn[data-inline-sort]').forEach((btn) => {
+      btn.classList.toggle('active', colSorts.includes(btn.dataset.inlineSort));
+    });
+  }
+
+  function initInlineSortControls() {
+    document.querySelectorAll('.inline-sort-btn[data-inline-sort]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sortKey = btn.dataset.inlineSort;
+        const sortPrefix = `${sortKey.split('_')[0]}_`;
+        const existingIdx = colSorts.findIndex((s) => s.startsWith(sortPrefix));
+
+        if (existingIdx !== -1) {
+          if (colSorts[existingIdx] === sortKey) {
+            colSorts.splice(existingIdx, 1);
+          } else {
+            colSorts[existingIdx] = sortKey;
+          }
+        } else {
+          colSorts.push(sortKey);
+        }
+
+        applyFiltersAndRender();
+      });
+    });
   }
 
   /* ────────────────────────────────────────────
@@ -519,6 +585,7 @@
       const statusBtn = tr.querySelector(".btn-toggle-status");
       if (statusBtn) statusBtn.addEventListener("dblclick", (e) => {
         e.stopPropagation();
+        const liveStatus = statusBtn.getAttribute("data-status");
         toggleStatus(record.ID, recStatus);
       });
 
@@ -696,6 +763,148 @@
 
   async function toggleStatus(recordId, currentStatus) {
     const newStatus = (currentStatus || "").toLowerCase() === "active" ? "Inactive" : "Active";
+
+    function getLookupId(value) {
+      if (!value) return "";
+      if (typeof value === "object") return String(value.ID || "");
+      return String(value);
+    }
+
+    function getLookupLabel(value) {
+      if (!value) return "";
+      if (typeof value === "object") {
+        return String(value.display_value || value.user_name || value.name || value.ID || "").trim();
+      }
+      return String(value).trim();
+    }
+
+    async function getAssignmentsForItemType(itemTypeId) {
+      const itemsRes = await ZOHO.CREATOR.DATA.getRecords({
+        app_name: CONFIG.app_name,
+        report_name: CONFIG.items_report,
+        criteria: `(Item_Type == ${itemTypeId} && Delete_Flag == "false")`,
+        max_records: 200
+      });
+
+      const typeItems = itemsRes?.data || [];
+      console.log(`Found ${typeItems.length} items for type ${itemTypeId}`);
+      if (!typeItems.length) return { assignments: [], users: [] };
+
+      const itemIds = new Set(typeItems.map((item) => String(item.ID)));
+
+      const assignmentsRes = await ZOHO.CREATOR.DATA.getRecords({
+        app_name: CONFIG.app_name,
+        report_name: CONFIG.assignments_report,
+        max_records: 500
+      });
+
+      const allAssignments = assignmentsRes?.data || [];
+      console.log(`Found ${allAssignments.length} total assignments`);
+
+      // Filter for Assigned status (check multiple field name variations)
+      const assignedAssignments = allAssignments.filter((rec) => {
+        const status = String(rec.assignment_status || rec.Assignment_Status || rec.Status || "").toLowerCase();
+        return status === "assigned";
+      });
+      console.log(`Found ${assignedAssignments.length} assigned assignments`);
+      console.log("Sample assignment record:", assignedAssignments[0]); // Log first assignment to see structure
+
+      const matchedAssignments = assignedAssignments.filter((rec) => {
+        const itemLookup = rec.Item || rec.item || rec.Items || rec.items || rec.Item_ID || rec.item_id;
+        const assignedItemId = getLookupId(itemLookup);
+        console.log(`Assignment ${rec.ID}: itemLookup=`, itemLookup, `→ extractedId=`, assignedItemId, `→ inSet=${itemIds.has(assignedItemId)}`);
+        const matches = assignedItemId && itemIds.has(assignedItemId);
+        if (matches) console.log(`✅ Assignment ${rec.ID} matches item ${assignedItemId}`);
+        return matches;
+      });
+      console.log(`Found ${matchedAssignments.length} assignments for this item type`);
+
+      const users = [];
+      const userSet = new Set();
+      matchedAssignments.forEach((rec) => {
+        const userLookup = rec.Assigned_User || rec.assigned_user || rec.User || rec.user;
+        const userName = getLookupLabel(userLookup);
+        if (userName && !userSet.has(userName)) {
+          userSet.add(userName);
+          users.push(userName);
+        }
+      });
+
+      return { assignments: matchedAssignments, users };
+    }
+
+    async function removeAssignedProductsAndDeactivate(itemTypeName, assignments) {
+      setLoading(true);
+      try {
+        // Get current date in Creator format (DD-MMM-YYYY)
+        const now = new Date();
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const todayCreatorFmt = `${String(now.getDate()).padStart(2, '0')}-${months[now.getMonth()]}-${now.getFullYear()}`;
+
+        for (const rec of assignments) {
+           const r1 = await ZOHO.CREATOR.DATA.updateRecordById({
+            app_name: CONFIG.app_name,
+            report_name: CONFIG.assignments_report,
+            id: rec.ID,
+            payload: {
+              data: {
+                assignment_status: "Returned",
+                return_date: todayCreatorFmt
+              }
+            },
+          });
+        console.log("r1:-gvhgvhguvuhbihbu ")
+        
+        console.log("r1:-   ",r1)
+
+        }
+
+        const r2 = await ZOHO.CREATOR.DATA.updateRecordById({
+          app_name: CONFIG.app_name,
+          report_name: CONFIG.report_name,
+          id: recordId,
+          payload: {
+            data: {
+              Status: "Inactive"
+            }
+          },
+        });
+        console.log("r1:-gvhgvhguvuhblllllllllllllllllllllllllllllllllihbu ")
+
+        console.log("Deactivation resul:-   ", r2);
+        showToast(`✓ Inactivated "${itemTypeName}" and returned ${assignments.length} item(s) with today's date.`);
+        await fetchAllRecords();
+      } catch (err) {
+        console.error("Remove assignments and deactivate error:", err);
+        showToast("Failed to remove assigned product from user.", "error");
+        setLoading(false);
+      }
+    }
+
+    // ── SAFEGUARD: Prevent Inactive if item type is assigned ──
+    if (newStatus === "Inactive") {
+      setLoading(true);
+      try {
+        const assignedData = await getAssignmentsForItemType(recordId);
+        console.log("Assignments found:", assignedData.assignments.length);
+        if (assignedData && assignedData.assignments && assignedData.assignments.length > 0) {
+          const rec = allRecords.find(r => r.ID === recordId);
+          const name = rec ? (rec.item_type_name || "this item type") : "this item type";
+          setLoading(false);
+          openAssignedUsersModal(name, assignedData.users, async () => {
+            await removeAssignedProductsAndDeactivate(name, assignedData.assignments);
+          });
+          return;
+        }
+        setLoading(false);
+      } catch (err) {
+        console.warn("Assignment check failed:", err);
+        setLoading(false);
+        showToast("Error checking assignments. Please try again.", "error");
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       await ZOHO.CREATOR.DATA.updateRecordById({
@@ -710,6 +919,12 @@
         },
       });
 
+      // ✅ ADD THESE 3 LINES
+      allRecords = allRecords.map(r =>
+        r.ID === recordId ? { ...r, Status: newStatus, status: newStatus } : r
+      );
+      localStorage.setItem(CACHE_KEY, JSON.stringify(allRecords));
+
       showToast(`Status updated to ${newStatus}`);
       await fetchAllRecords();
     } catch (err) {
@@ -717,6 +932,90 @@
       showToast("Failed to update status", "error");
       setLoading(false);
     }
+  }
+
+  function ensureAssignedUsersModal() {
+    // Remove old modal if exists to ensure fresh initialization
+    const oldModal = document.getElementById("assignedUsersModal");
+    if (oldModal) oldModal.remove();
+
+    assignedUsersModal = document.createElement("div");
+    assignedUsersModal.id = "assignedUsersModal";
+    assignedUsersModal.className = "hidden fixed inset-0 z-[1100] flex items-center justify-center bg-black/40 p-4";
+    assignedUsersModal.innerHTML = `
+      <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-100">
+          <h3 class="text-lg font-bold text-slate-800">Assigned Users Found</h3>
+          <p class="text-sm text-slate-500 mt-1">This item type is currently assigned to users.</p>
+        </div>
+        <div class="px-6 py-4 space-y-3">
+          <p class="text-sm text-slate-700">Item Type: <span id="assignedUsersItemTypeName" class="font-semibold text-slate-900"></span></p>
+          <div>
+            <p class="text-sm font-semibold text-slate-700 mb-2">Users with assigned products:</p>
+            <ul id="assignedUsersList" class="list-disc pl-5 text-sm text-slate-700 max-h-48 overflow-auto space-y-1"></ul>
+          </div>
+        </div>
+        <div class="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button id="assignedUsersCancelBtn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors">Cancel</button>
+          <button id="assignedUsersRemoveBtn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors">Remove Assigned Product From User</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(assignedUsersModal);
+
+    assignedUsersName = document.getElementById("assignedUsersItemTypeName");
+    assignedUsersList = document.getElementById("assignedUsersList");
+    assignedUsersCancelBtn = document.getElementById("assignedUsersCancelBtn");
+    assignedUsersRemoveBtn = document.getElementById("assignedUsersRemoveBtn");
+
+    assignedUsersCancelBtn.addEventListener("click", closeAssignedUsersModal);
+    assignedUsersModal.addEventListener("click", (e) => {
+      if (e.target === assignedUsersModal) closeAssignedUsersModal();
+    });
+
+    assignedUsersRemoveBtn.addEventListener("click", async () => {
+      if (!pendingAssignedUsersAction) {
+        closeAssignedUsersModal();
+        return;
+      }
+
+      const runAction = pendingAssignedUsersAction;
+      closeAssignedUsersModal();
+      await runAction();
+    });
+  }
+
+  function openAssignedUsersModal(itemTypeName, users, onConfirmRemove) {
+    ensureAssignedUsersModal();
+    pendingAssignedUsersAction = onConfirmRemove;
+
+    if (assignedUsersName) {
+      assignedUsersName.textContent = itemTypeName || "this item type";
+    }
+
+    if (assignedUsersList) {
+      assignedUsersList.innerHTML = "";
+      if (!users || !users.length) {
+        const li = document.createElement("li");
+        li.textContent = "Unknown user";
+        assignedUsersList.appendChild(li);
+      } else {
+        users.forEach((user) => {
+          const li = document.createElement("li");
+          li.textContent = user;
+          assignedUsersList.appendChild(li);
+        });
+      }
+    }
+
+    assignedUsersModal.classList.remove("hidden");
+  }
+
+  function closeAssignedUsersModal() {
+    if (!assignedUsersModal) return;
+    assignedUsersModal.classList.add("hidden");
+    pendingAssignedUsersAction = null;
   }
 
   // Global ESC listener
@@ -817,7 +1116,7 @@
   });
 
   filterStatus.addEventListener("change", applyFiltersAndRender);
-  sortSelect.addEventListener("change", applyFiltersAndRender);
+  initInlineSortControls();
 
   perPageSelect.addEventListener("change", () => {
     perPage = parseInt(perPageSelect.value, 10);

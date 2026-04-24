@@ -518,6 +518,10 @@
       border-color: #f59e0b;
     }
 
+    .stat-accent-red {
+      border-color: #ef4444;
+    }
+
     /* Row action buttons */
     .btn-edit-row {
       display: inline-flex;
@@ -543,6 +547,9 @@
     .btn-reassign-row {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      width: 114px;
+      flex-shrink: 0;
       gap: 4px;
       font-size: 0.78rem;
       font-weight: 600;
@@ -550,7 +557,7 @@
       color: #4f46e5;
       border: 1.5px solid #6366f1;
       border-radius: 7px;
-      padding: 6px 11px;
+      padding: 6px 0;
       cursor: pointer;
       transition: background .15s, border-color .15s;
     }
@@ -563,6 +570,9 @@
     .btn-reassign-row-disabled {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      width: 114px;
+      flex-shrink: 0;
       gap: 4px;
       font-size: 0.78rem;
       font-weight: 600;
@@ -570,8 +580,31 @@
       color: #94a3b8;
       border: 1.5px solid #e2e8f0;
       border-radius: 7px;
-      padding: 6px 11px;
+      padding: 6px 0;
       cursor: not-allowed;
+    }
+
+    .btn-return-row {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 114px;
+      flex-shrink: 0;
+      gap: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #fff;
+      color: #15803d;
+      border: 1.5px solid #22c55e;
+      border-radius: 7px;
+      padding: 6px 0;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+
+    .btn-return-row:hover {
+      background: #dcfce7;
+      border-color: #16a34a;
     }
 
     /* Status cycle badge (clickable) */
@@ -640,6 +673,146 @@
 
     .cdd-wrapper.cdd-locked .cdd-chevron {
       display: none;
+    }
+
+    /* ─── Column Filter Buttons ─── */
+    .col-filter-wrapper {
+      position: relative;
+      display: inline-block;
+    }
+
+    .col-filter-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 2px 4px;
+      margin-left: 4px;
+      border-radius: 5px;
+      vertical-align: middle;
+      transition: background .15s, color .15s;
+      color: #94a3b8;
+      font-size: 0.72rem;
+      line-height: 1;
+    }
+
+    .col-filter-btn:hover {
+      background: #eef2ff;
+      color: #4f46e5;
+    }
+
+    .col-filter-btn.active {
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    .col-filter-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      min-width: 180px;
+      background: #fff;
+      border: 1.5px solid #c7d2fe;
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(99, 102, 241, 0.15), 0 2px 8px rgba(0, 0, 0, 0.07);
+      z-index: 300;
+      overflow: hidden;
+      padding: 5px;
+    }
+
+    .col-filter-dropdown.open {
+      display: block;
+    }
+
+    .col-filter-option {
+      padding: 9px 13px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: #374151;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background .12s, color .12s;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .col-filter-option:hover {
+      background: #eef2ff;
+      color: #4f46e5;
+    }
+
+    .col-filter-option.selected {
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    .sort-arrow {
+      width: 16px;
+      height: 16px;
+      display: block;
+    }
+
+    .inline-sort-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 4px;
+    }
+
+    .inline-sort-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 5px;
+      color: #94a3b8;
+      line-height: 0;
+      transition: background .15s, color .15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .inline-sort-btn:hover {
+      background: #eef2ff;
+      color: #4f46e5;
+    }
+
+    .inline-sort-btn.active {
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    .inline-sort-btn .sort-arrow {
+      min-width: auto;
+    }
+
+    .col-filter-divider {
+      height: 1px;
+      background: #e2e8f0;
+      margin: 4px 6px;
+    }
+
+    .col-filter-section-label {
+      padding: 6px 13px 2px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #94a3b8;
+    }
+
+    .col-filter-options {
+      max-height: 180px;
+      overflow-y: auto;
+    }
+
+    th .th-content {
+      display: flex;
+      align-items: center;
+      gap: 2px;
     }
   </style>
 </head>
@@ -761,7 +934,7 @@
   </div>
 
   <!-- ══════════════ STATS ROW ══════════════ -->
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+  <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
     <div class="card stat-accent stat-accent-indigo p-4">
       <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">TOTAL ASSIGNMENTS</p>
       <p id="statTotal" class="text-3xl font-bold text-slate-800 mt-1">—</p>
@@ -778,14 +951,18 @@
       <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">REASSIGNED</p>
       <p id="statReassigned" class="text-3xl font-bold text-amber-600 mt-1">—</p>
     </div>
+    <div class="card stat-accent stat-accent-red p-4">
+      <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">MAINTENANCE</p>
+      <p id="statMaintenance" class="text-3xl font-bold text-red-600 mt-1">—</p>
+    </div>
   </div>
 
   <!-- ══════════════ FILTER BAR ══════════════ -->
   <div class="card p-4 mb-5">
-    <div class="flex flex-wrap gap-3 items-end">
+    <div class="flex flex-wrap gap-3 md:gap-4 items-end">
 
       <!-- Search -->
-      <div class="filter-group flex-1" style="min-width:200px">
+      <div class="filter-group flex-1" style="min-width:260px">
         <span class="filter-label">Search</span>
         <div class="search-wrap">
           <span class="search-icon">🔍</span>
@@ -795,17 +972,18 @@
       </div>
 
       <!-- Status Filter -->
-      <div class="filter-group" style="min-width:185px">
+      <div class="filter-group" style="min-width:170px">
         <span class="filter-label">Status</span>
         <div class="cdd-wrapper" id="cdd-status">
           <select id="filterStatus" class="cdd-native">
-            <option value="">All Statuses</option>
+            <option value="">All status</option>
             <option value="Assigned">Assigned</option>
             <option value="Returned">Returned</option>
             <option value="Reassigned">Reassigned</option>
+            <option value="Under Maintenance">Under Maintenance</option>
           </select>
           <div class="cdd-trigger" id="cdd-status-trigger">
-            <span class="cdd-selected-label">All Statuses</span>
+            <span class="cdd-selected-label">All status</span>
             <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
               <path fill-rule="evenodd"
                 d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
@@ -813,16 +991,17 @@
             </svg>
           </div>
           <div class="cdd-list" id="cdd-status-list">
-            <div class="cdd-option selected" data-value="">All Statuses</div>
+            <div class="cdd-option selected" data-value="">All status</div>
             <div class="cdd-option" data-value="Assigned">Assigned</div>
             <div class="cdd-option" data-value="Returned">Returned</div>
             <div class="cdd-option" data-value="Reassigned">Reassigned</div>
+            <div class="cdd-option" data-value="Under Maintenance">Under Maintenance</div>
           </div>
         </div>
       </div>
 
       <!-- User Filter (dynamic) -->
-      <div class="filter-group" style="min-width:185px">
+      <div class="filter-group" style="min-width:170px">
         <span class="filter-label">User</span>
         <div class="cdd-wrapper" id="cdd-filteruser">
           <select id="filterUser" class="cdd-native">
@@ -843,7 +1022,7 @@
       </div>
 
       <!-- Item Type Filter (dynamic) -->
-      <div class="filter-group" style="min-width:185px">
+      <div class="filter-group" style="min-width:170px">
         <span class="filter-label">Item Type</span>
         <div class="cdd-wrapper" id="cdd-filtertype">
           <select id="filterItemType" class="cdd-native">
@@ -859,33 +1038,6 @@
           </div>
           <div class="cdd-list" id="cdd-filtertype-list">
             <div class="cdd-option selected" data-value="">All Types</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Sort -->
-      <div class="filter-group" style="min-width:195px">
-        <span class="filter-label">Sort By</span>
-        <div class="cdd-wrapper" id="cdd-sort">
-          <select id="sortSelect" class="cdd-native">
-            <option value="assigned_desc">↓ Assigned Date</option>
-            <option value="assigned_asc">↑ Assigned Date</option>
-            <option value="return_desc">↓ Return Date</option>
-            <option value="return_asc">↑ Return Date</option>
-          </select>
-          <div class="cdd-trigger" id="cdd-sort-trigger">
-            <span class="cdd-selected-label">↓ Assigned Date</span>
-            <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd"
-                d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-                clip-rule="evenodd" />
-            </svg>
-          </div>
-          <div class="cdd-list" id="cdd-sort-list">
-            <div class="cdd-option selected" data-value="assigned_desc">↓ Assigned Date</div>
-            <div class="cdd-option" data-value="assigned_asc">↑ Assigned Date</div>
-            <div class="cdd-option" data-value="return_desc">↓ Return Date</div>
-            <div class="cdd-option" data-value="return_asc">↑ Return Date</div>
           </div>
         </div>
       </div>
@@ -920,7 +1072,7 @@
       </div>
 
       <!-- Refresh -->
-      <div class="filter-group">
+      <div class="filter-group ml-auto">
         <span class="filter-label">&nbsp;</span>
         <button id="btnRefresh" class="btn-icon">↻ Refresh</button>
       </div>
@@ -946,13 +1098,111 @@
         <thead>
           <tr>
             <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider w-8">#</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">User</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item Type</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Assigned Date</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Return Date</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Status</th>
-            <th class="text-right px-5 py-4 font-bold text-slate-500 uppercase tracking-wider min-w-[200px]">Actions
+            <!-- USER -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">User
+                <span class="inline-sort-controls" title="Sort User">
+                  <button class="inline-sort-btn" data-inline-sort="user_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="user_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- ITEM -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Item
+                <span class="inline-sort-controls" title="Sort Item">
+                  <button class="inline-sort-btn" data-inline-sort="item_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="item_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- ITEM TYPE -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Item Type
+                <span class="inline-sort-controls" title="Sort Item Type">
+                  <button class="inline-sort-btn" data-inline-sort="itemType_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="itemType_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- ASSIGNED DATE -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Assigned Date
+                <span class="inline-sort-controls" title="Sort Assigned Date">
+                  <button class="inline-sort-btn" data-inline-sort="assigned_asc" title="Oldest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="assigned_desc" title="Newest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- RETURN DATE -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Return Date
+                <span class="inline-sort-controls" title="Sort Return Date">
+                  <button class="inline-sort-btn" data-inline-sort="return_asc" title="Oldest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="return_desc" title="Newest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- STATUS -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Status
+                <span class="inline-sort-controls" title="Sort Status">
+                  <button class="inline-sort-btn" data-inline-sort="status_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="status_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <th
+              class="text-center col-span-2 pl-2 px-5 py-4 font-bold text-slate-500 uppercase tracking-wider min-w-[260px]">
+              Actions
             </th>
           </tr>
         </thead>
@@ -1009,7 +1259,7 @@
           <input id="r_item_type" type="text" readonly class="field-input" />
         </div>
         <div class="flex flex-col gap-1.5">
-          <label class="text-sm font-semibold text-slate-500">Assigned Date</label>
+          <label class="text-sm font-semibold text-slate-500">New Assigned Date</label>
           <input id="r_assigned_date" type="text" readonly class="field-input" />
         </div>
         <div class="flex flex-col gap-1.5">
@@ -1022,6 +1272,73 @@
         <button id="confirmReassign"
           class="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-semibold py-3 rounded-xl transition-all text-base">Reassign</button>
         <button id="cancelReassign" class="btn-secondary flex-1">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ CHANGE STATUS MODAL ══════════════ -->
+  <div id="statusModal" class="modal-overlay hidden">
+    <div class="bg-white rounded-2xl w-full max-w-md mx-4 p-6 shadow-2xl text-left" style="border:1px solid #c7d2fe;">
+      <div class="flex items-center gap-3 mb-5 border-b border-slate-100 pb-3">
+        <div class="w-10 h-10 bg-indigo-50 rounded-full flex items-center justify-center">
+          <span class="text-xl">📋</span>
+        </div>
+        <div>
+          <h2 class="text-lg font-bold text-slate-800">Change Status</h2>
+          <p class="text-slate-500 text-sm">Choose the new status for this assignment.</p>
+        </div>
+      </div>
+
+      <!-- Context info -->
+      <div class="grid grid-cols-2 gap-3 mb-5">
+        <div class="flex flex-col gap-1">
+          <span class="text-xs font-semibold text-slate-400 uppercase">User</span>
+          <span id="sm_user" class="text-sm font-semibold text-slate-700 truncate">—</span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <span class="text-xs font-semibold text-slate-400 uppercase">Item</span>
+          <span id="sm_item" class="text-sm font-semibold text-slate-700 truncate">—</span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <span class="text-xs font-semibold text-slate-400 uppercase">Current Status</span>
+          <span id="sm_current_status" class="text-sm font-semibold truncate">—</span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <span class="text-xs font-semibold text-slate-400 uppercase">Assigned Date</span>
+          <span id="sm_assigned_date" class="text-sm font-semibold text-slate-700 truncate">—</span>
+        </div>
+      </div>
+
+      <!-- New status selection -->
+      <div class="mb-4">
+        <label class="text-sm font-semibold text-slate-500 block mb-2">New Status *</label>
+        <div class="flex items-center gap-4">
+          <label class="custom-radio" id="sm_radio_assigned">
+            <input type="radio" name="sm_new_status" value="Assigned" />
+            <span>Assigned</span>
+          </label>
+          <label class="custom-radio" id="sm_radio_returned">
+            <input type="radio" name="sm_new_status" value="Returned" />
+            <span>Returned</span>
+          </label>
+          <label class="custom-radio" id="sm_radio_maintenance">
+            <input type="radio" name="sm_new_status" value="Under Maintenance" />
+            <span>Under Maintenance</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Return date (shown only when "Returned" is picked) -->
+      <div id="sm_return_date_group" class="mb-5 hidden">
+        <label class="text-sm font-semibold text-slate-500 block mb-1.5">Return Date *</label>
+        <input id="sm_return_date" type="date" class="field-input" />
+      </div>
+
+      <div class="flex gap-3">
+        <button id="confirmStatusChange"
+          class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition-all text-base">Update
+          Status</button>
+        <button id="cancelStatusChange" class="btn-secondary flex-1">Cancel</button>
       </div>
     </div>
   </div>

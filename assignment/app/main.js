@@ -26,12 +26,14 @@
 
   let usersList = [];    // [{ value: ID, label: user_name }]
   let usersMap = {};     // { ID: user_name }
+  let usersStatusMap = {}; // { userID: status }
 
   let itemsList = [];    // [{ value: ID, label: item_name, typeLabel, typeId }]
   let itemsMap = {};     // { ID: { name, typeId, typeName } }
 
   let itemTypesList = []; // Array of types
   let itemTypesMap = {};  // map of types
+  let itemTypesStatusMap = {}; // { typeId: status }
 
   let currentPage = 1;
   let perPage = 10;
@@ -53,6 +55,16 @@
   let formAssignedUserValue = "";
   let formItemValue = "";
 
+  // ── Column header sort/filter state ──
+  let colSorts = [];          // Array of active column sort keys, e.g. ["user_asc", "assigned_desc"]
+  let colStatusFilter = "";   // Status column filter value, e.g. "Assigned", "Returned", ""
+  // Column value filters for User, Item, Item Type (selected display value or "")
+  const columnFilters = {
+    user: "",
+    item: "",
+    itemType: ""
+  };
+
   /* ────────────────────────────────────────────
      ③ DOM REFERENCES
   ──────────────────────────────────────────── */
@@ -69,7 +81,6 @@
   const filterStatus = $("filterStatus");
   const filterUser = $("filterUser");
   const filterItemType = $("filterItemType");
-  const sortSelect = $("sortSelect");
   const perPageSelect = $("perPageSelect");
   const btnRefresh = $("btnRefresh");
 
@@ -85,6 +96,7 @@
   const statAssigned = $("statAssigned");
   const statReturned = $("statReturned");
   const statReassigned = $("statReassigned");
+  const statMaintenance = $("statMaintenance");
 
 
 
@@ -98,6 +110,19 @@
   const rAssignedUser = $("r_assigned_user");
 
   const toastContainer = $("toastContainer");
+
+  // Status change modal refs
+  const statusModal = $("statusModal");
+  const confirmStatusChange = $("confirmStatusChange");
+  const cancelStatusChange = $("cancelStatusChange");
+  const smUser = $("sm_user");
+  const smItem = $("sm_item");
+  const smCurrentStatus = $("sm_current_status");
+  const smAssignedDate = $("sm_assigned_date");
+  const smReturnDateGroup = $("sm_return_date_group");
+  const smReturnDate = $("sm_return_date");
+  let statusChangeTargetId = null;
+  let statusChangeRecord = null;
 
   /* ────────────────────────────────────────────
      ④ TOAST NOTIFICATIONS
@@ -204,9 +229,12 @@
       });
       const uData = usersRes?.data || [];
       usersList = [];
+      usersStatusMap = {};
       uData.forEach(u => {
         const name = u.user_name || u.User_Name || u.Name || u.ID;
+        const userStatus = u.status || u.Status || "Active";
         usersMap[u.ID] = name;
+        usersStatusMap[u.ID] = userStatus;
         usersList.push({ value: u.ID, label: name });
       });
       window.cddPopulate("cdd-form-user-trigger", "cdd-form-user-list", "f_assigned_user", usersList, "Select user…");
@@ -217,23 +245,27 @@
         app_name: CONFIG.app_name,
         report_name: CONFIG.item_types_report,
         max_records: 200,
-        criteria: '(Delete_Flag == "false" && Status == "Active")'
+        criteria: '(Delete_Flag == "false")' // Fetch all so we can map inactive ones too
       });
       const tData = typesRes?.data || [];
-      console.log(tData);
+      console.log("📋 Raw Item Types Data:", tData);
       itemTypesList = [];
+      itemTypesStatusMap = {};
       tData.forEach(t => {
         let name = t.item_type_name || t.Item_Type_Name || t.ID;
+        let tStatus = (t.status || t.Status || "").toLowerCase();
         itemTypesMap[t.ID] = name;
+        itemTypesStatusMap[t.ID] = tStatus;
+        console.log(`✅ Type ${t.ID}: name="${name}", status="${tStatus}"`);
+        // Optionally filter out inactive ones from list if needed, but for filtering it's good to have all
         itemTypesList.push({ value: t.ID, label: name });
       });
+      console.log("📊 Final itemTypesStatusMap:", itemTypesStatusMap);
       window.cddPopulate("cdd-filtertype-trigger", "cdd-filtertype-list", "filterItemType", [...itemTypesList], "All Types");
 
       // 3. Fetch Items
       // Restore dynamic criteria: if redirecting, fetch the specific item. Else fetch available.
-      const itemsCriteria = itemIdFromUrl
-        ? `(Delete_Flag == "false" && (item_status == "Available" || ID == "${itemIdFromUrl}"))`
-        : '(Delete_Flag == "false" && item_status == "Available")';
+      const itemsCriteria = '(Delete_Flag == "false")';
 
       const itemsRes = await getRecs({
         app_name: CONFIG.app_name,
@@ -243,7 +275,6 @@
       });
       const iData = itemsRes?.data || [];
       itemsList = [];
-      console.log(iData);
       iData.forEach(i => {
         const name = i.item_name || i.Item_Name || i.ID;
         let typeId = "";
@@ -255,12 +286,10 @@
           typeId = String(i.Item_Type || "");
           typeName = itemTypesMap[typeId] || typeId;
         }
-        itemsMap[i.ID] = { name, typeId, typeName };
+        const iStatus = (i.item_status || i.Item_Status || i.Status || "").toLowerCase();
+        itemsMap[i.ID] = { name, typeId, typeName, status: iStatus };
 
-        // For selection, usually only show 'Available'
-        if ((i.item_status || i.Item_Status || "") === "Available") {
-          itemsList.push({ value: i.ID, label: name, typeId, typeName });
-        }
+        itemsList.push({ value: i.ID, label: name, typeId, typeName });
       });
       window.cddPopulate("cdd-form-item-trigger", "cdd-form-item-list", "f_item", itemsList, "Select item…");
 
@@ -393,14 +422,75 @@
       now.setSeconds(now.getSeconds() - 1);
       localStorage.setItem(SYNC_KEY, now.toISOString().replace("T", " ").slice(0, 19));
 
+      await fetchItemTypeStatusesOnly();
       console.log(`✅ Assignments sync complete. ${newBatchCount} data points.`);
       applyFiltersAndRender();
       setLoading(false);
     } catch (err) {
       console.warn("Assignments sync skipped/failed:", err);
+      await fetchItemTypeStatusesOnly();
       setLoading(false);
       applyFiltersAndRender();
     }
+  }
+
+  async function fetchItemTypeStatusesOnly() {
+    try {
+      const res = await ZOHO.CREATOR.DATA.getRecords({
+        app_name: CONFIG.app_name,
+        report_name: CONFIG.item_types_report,
+        max_records: 200,
+        criteria: '(Delete_Flag == "false")'
+      });
+
+      const typeRows = res?.data || [];
+      itemTypesStatusMap = {};
+      typeRows.forEach((t) => {
+        const id = String(t.ID || "");
+        const status = String(t.status || t.Status || "").toLowerCase();
+        if (id) {
+          itemTypesStatusMap[id] = status;
+          console.log(`📌 Type Status Map: ${id} = ${status}`);
+        }
+      });
+      console.log("✅ Item type statuses updated:", itemTypesStatusMap);
+    } catch (err) {
+      console.warn("Failed to refresh item type statuses:", err);
+    }
+  }
+
+  /**
+   * Filters the add form's item dropdown so that items already assigned are hidden.
+   */
+  const optimisticallyAssignedItemIds = new Set();
+
+  function updateAvailableItems() {
+    if (!itemsList || itemsList.length === 0) return;
+
+    // Collect IDs of items that are currently "Assigned"
+    const assignedItemIds = new Set(optimisticallyAssignedItemIds);
+    const assignedItemNames = new Set();
+
+    allRecords.forEach(r => {
+      const status = r.assignment_status || r.Assignment_Status || r.Status || "";
+      if (status.toLowerCase() === "assigned") {
+        const itemId = getRecordFieldId(r, ITEM_FIELDS);
+        if (itemId) assignedItemIds.add(String(itemId));
+
+        const itemName = getRecordFieldDisplay(r, ITEM_FIELDS, itemsMap);
+        if (itemName) assignedItemNames.add(itemName);
+      }
+    });
+
+    // Filter itemsList to exclude currently assigned items (by ID or exact name)
+    const availableItems = itemsList.filter(i => {
+      const idMatch = assignedItemIds.has(String(i.value));
+      const nameMatch = assignedItemNames.has(i.label);
+      return !idMatch && !nameMatch;
+    });
+
+    // Re-populate the Add form dropdown
+    window.cddPopulate("cdd-form-item-trigger", "cdd-form-item-list", "f_item", availableItems, "Select item…");
   }
 
   /* ────────────────────────────────────────────
@@ -415,6 +505,65 @@
     }
     return "";
   }
+
+  function isItemUnderMaintenance(record) {
+    const itemId = getRecordFieldId(record, ITEM_FIELDS);
+    if (!itemId || !itemsMap[itemId]) return false;
+    return itemsMap[itemId].status === "under maintenance";
+  }
+
+  function isItemTypeInactive(record) {
+    const directTypeObj = record.Item_Type && typeof record.Item_Type === "object" ? record.Item_Type : null;
+    const directTypeStatus = directTypeObj
+      ? String(directTypeObj.status || directTypeObj.Status || "").toLowerCase()
+      : "";
+    if (directTypeStatus === "inactive") {
+      console.log(`✅ Type is inactive (direct check): ${directTypeObj.name || record.Item_Type}`);
+      return true;
+    }
+
+    const typeId = _getRecordItemTypeId(record);
+    if (!typeId) {
+      console.log("⚠️ Could not extract type ID from record");
+      return false;
+    }
+    
+    const mapStatus = itemTypesStatusMap[String(typeId)] || "";
+    const isInactive = mapStatus === "inactive";
+    console.log(`🔍 Type ID: ${typeId}, Map Status: '${mapStatus}', Is Inactive: ${isInactive}`);
+    return isInactive;
+  }
+
+  function isUserInactive(record) {
+    const directUserObj = record.Assigned_User && typeof record.Assigned_User === "object" ? record.Assigned_User : null;
+    const directUserStatus = directUserObj
+      ? String(directUserObj.status || directUserObj.Status || "").toLowerCase()
+      : "";
+    if (directUserStatus === "inactive") {
+      console.log(`✅ User is inactive (direct check): ${directUserObj.user_name || record.Assigned_User}`);
+      return true;
+    }
+
+    let userId = null;
+    if (record.Assigned_User) {
+      if (typeof record.Assigned_User === "object" && record.Assigned_User.ID) {
+        userId = record.Assigned_User.ID;
+      } else {
+        userId = String(record.Assigned_User);
+      }
+    }
+
+    if (!userId) {
+      console.log("⚠️ Could not extract user ID from record");
+      return false;
+    }
+    
+    const mapStatus = usersStatusMap[String(userId)] || "";
+    const isInactive = mapStatus.toLowerCase() === "inactive";
+    console.log(`🔍 User ID: ${userId}, Map Status: '${mapStatus}', Is Inactive: ${isInactive}`);
+    return isInactive;
+  }
+
   function getRecordFieldDisplay(record, fieldNames, mapObj) {
     for (const field of fieldNames) {
       if (record[field]) {
@@ -456,24 +605,44 @@
     const statusVal = filterStatus.value;
     const userVal = filterUser.value;
     const itemTypeVal = filterItemType.value;
-    const sortVal = sortSelect.value;
 
     let result = allRecords.filter(r => {
-      // Status filter
+      // Status filter (sidebar)
       if (statusVal) {
         const rStatus = r.assignment_status || r.Assignment_Status || r.Status || "";
         if (rStatus.toLowerCase() !== statusVal.toLowerCase()) return false;
       }
-      // User filter
+      // User filter (sidebar)
       if (userVal) {
         const rUserId = getRecordFieldId(r, ASSIGNED_USER_FIELDS);
         if (rUserId !== userVal) return false;
       }
-      // Item Type filter
+      // Item Type filter (sidebar)
       if (itemTypeVal) {
         const rTypeId = _getRecordItemTypeId(r);
         if (rTypeId !== itemTypeVal) return false;
       }
+
+      // ── Column header status filter ──
+      if (colStatusFilter) {
+        const rSt = r.assignment_status || r.Assignment_Status || r.Status || "";
+        if (rSt !== colStatusFilter) return false;
+      }
+
+      // ── Column header value filters (User, Item, Item Type) ──
+      if (columnFilters.user) {
+        const uName = getRecordFieldDisplay(r, ASSIGNED_USER_FIELDS, usersMap) || "";
+        if (uName !== columnFilters.user) return false;
+      }
+      if (columnFilters.item) {
+        const iName = getRecordFieldDisplay(r, ITEM_FIELDS, itemsMap) || "";
+        if (iName !== columnFilters.item) return false;
+      }
+      if (columnFilters.itemType) {
+        const tName = _getRecordItemTypeName(r) || "";
+        if (tName !== columnFilters.itemType) return false;
+      }
+
       return true;
     });
 
@@ -488,24 +657,82 @@
       });
     }
 
-    result.sort((a, b) => {
-      const aAssignd = parseCreatorDate(a.assigned_date || a.assigned_date);
-      const bAssignd = parseCreatorDate(b.assigned_date || b.assigned_date);
-      const aReturnd = parseCreatorDate(a.return_date || a.return_date);
-      const bReturnd = parseCreatorDate(b.return_date || b.return_date);
+    // Determine active sorts: use header arrows, else keep default assigned date desc
+    const activeSorts = colSorts.length > 0 ? colSorts : ["assigned_desc"];
 
-      switch (sortVal) {
-        case "assigned_desc": return bAssignd - aAssignd;
-        case "assigned_asc": return aAssignd - bAssignd;
-        case "return_desc": return bReturnd - aReturnd;
-        case "return_asc": return aReturnd - bReturnd;
-        default: return 0;
+    result.sort((a, b) => {
+      for (const sortKey of activeSorts) {
+        let cmp = 0;
+        switch (sortKey) {
+          // ─ Date sorts ─
+          case "assigned_desc": cmp = parseCreatorDate(b.assigned_date || "") - parseCreatorDate(a.assigned_date || ""); break;
+          case "assigned_asc": cmp = parseCreatorDate(a.assigned_date || "") - parseCreatorDate(b.assigned_date || ""); break;
+          case "return_desc": cmp = parseCreatorDate(b.return_date || "") - parseCreatorDate(a.return_date || ""); break;
+          case "return_asc": cmp = parseCreatorDate(a.return_date || "") - parseCreatorDate(b.return_date || ""); break;
+          // ─ User sorts ─
+          case "user_asc": {
+            const aU = getRecordFieldDisplay(a, ASSIGNED_USER_FIELDS, usersMap) || "";
+            const bU = getRecordFieldDisplay(b, ASSIGNED_USER_FIELDS, usersMap) || "";
+            cmp = aU.localeCompare(bU);
+            break;
+          }
+          case "user_desc": {
+            const aU = getRecordFieldDisplay(a, ASSIGNED_USER_FIELDS, usersMap) || "";
+            const bU = getRecordFieldDisplay(b, ASSIGNED_USER_FIELDS, usersMap) || "";
+            cmp = bU.localeCompare(aU);
+            break;
+          }
+          // ─ Item sorts ─
+          case "item_asc": {
+            const aI = getRecordFieldDisplay(a, ITEM_FIELDS, itemsMap) || "";
+            const bI = getRecordFieldDisplay(b, ITEM_FIELDS, itemsMap) || "";
+            cmp = aI.localeCompare(bI);
+            break;
+          }
+          case "item_desc": {
+            const aI = getRecordFieldDisplay(a, ITEM_FIELDS, itemsMap) || "";
+            const bI = getRecordFieldDisplay(b, ITEM_FIELDS, itemsMap) || "";
+            cmp = bI.localeCompare(aI);
+            break;
+          }
+          // ─ Item Type sorts ─
+          case "itemType_asc": {
+            const aT = _getRecordItemTypeName(a) || "";
+            const bT = _getRecordItemTypeName(b) || "";
+            cmp = aT.localeCompare(bT);
+            break;
+          }
+          case "itemType_desc": {
+            const aT = _getRecordItemTypeName(a) || "";
+            const bT = _getRecordItemTypeName(b) || "";
+            cmp = bT.localeCompare(aT);
+            break;
+          }
+          // ─ Status sorts ─
+          case "status_asc": {
+            const aS = String(a.assignment_status || a.Assignment_Status || a.Status || "");
+            const bS = String(b.assignment_status || b.Assignment_Status || b.Status || "");
+            cmp = aS.localeCompare(bS);
+            break;
+          }
+          case "status_desc": {
+            const aS = String(a.assignment_status || a.Assignment_Status || a.Status || "");
+            const bS = String(b.assignment_status || b.Assignment_Status || b.Status || "");
+            cmp = bS.localeCompare(aS);
+            break;
+          }
+        }
+        if (cmp !== 0) return cmp;
       }
+      return 0;
     });
 
     filteredRecords = result;
     currentPage = 1;
     updateStats();
+    updateAvailableItems();
+    populateColumnFilters();
+    syncColumnFilterUI();
     renderTable();
     renderPagination();
   }
@@ -524,6 +751,8 @@
       const s = r.assignment_status || r.Assignment_Status || "";
       return s.toLowerCase() === "reassigned";
     }).length;
+
+    statMaintenance.textContent = allRecords.filter(r => isItemUnderMaintenance(r)).length;
   }
 
   /* ────────────────────────────────────────────
@@ -559,18 +788,26 @@
       const assignedDate = assignedDateRaw ? fmtDate(assignedDateRaw) : "—";
       const returnDate = returnDateRaw ? fmtDate(returnDateRaw) : "—";
 
-      const rStatus = record.assignment_status || record.Assignment_Status || record.Status || "Unknown";
+      const rawStatus = record.assignment_status || record.Assignment_Status || record.Status || "Unknown";
+      const rStatus = isItemUnderMaintenance(record) ? "Under Maintenance" : rawStatus;
       const badgeStyle = getStatusBadgeStyle(rStatus);
 
       const isReassigned = record.Is_Reassigned || record.is_reassigned || "false";
       const rStatusForBtn = record.assignment_status || record.Assignment_Status || record.Status || "";
       const canReassign = String(isReassigned).toLowerCase() === "false"
         && rStatusForBtn.toLowerCase() !== "reassigned";
+      const isBlockedByInactiveType = isItemTypeInactive(record);
+      const isBlockedByInactiveUser = isUserInactive(record);
 
       const isEditing = record.ID === editingRowId;
 
       const tr = document.createElement("tr");
       tr.className = `data-row border-b border-slate-100 ${isEditing ? "editing-row" : ""}`;
+      // Apply blocking background for inactive item type or user
+      if ((isBlockedByInactiveType || isBlockedByInactiveUser) && !isEditing) {
+        tr.style.cssText = "background-color: #fff1f2 !important; opacity: 0.7;";
+        tr.classList.add("blocked-row");
+      }
 
       if (isEditing) {
         let currentUserId = editedRowData._userId || getRecordFieldId(record, ASSIGNED_USER_FIELDS);
@@ -598,7 +835,11 @@
         let currentItemId = editedRowData._itemId || getRecordFieldId(record, ITEM_FIELDS);
         let currentItemLabel = itemsMap[currentItemId] ? itemsMap[currentItemId].name : itemName;
 
-        let allItemsMerged = [...itemsList];
+        let allItemsMerged = itemsList.filter(i => {
+          if (i.value === currentItemId) return true;
+          const status = (itemsMap[i.value]?.status || "").toLowerCase();
+          return status === "available";
+        });
         const itemCddOptions = allItemsMerged.map(i => {
           const isSelected = currentItemId === i.value;
           return `<div class="cdd-option ${isSelected ? 'selected' : ''}" data-value="${escapeHtml(i.value)}">${escapeHtml(i.label)}</div>`;
@@ -618,7 +859,7 @@
           </div>
         `;
 
-        const statusOpts = ["Assigned", "Returned", "Reassigned"];
+        const statusOpts = ["Assigned", "Returned", "Reassigned", "Under Maintenance"];
         let currentStatusId = editedRowData.assignment_status || rStatus;
         const statusCddOptions = statusOpts.map(s => {
           const isSelected = currentStatusId === s;
@@ -671,7 +912,7 @@
             <input type="date" class="row-edit-input" data-field="return_date" value="${fmtD(editedRowData.return_date || returnDateRaw)}">
           </td>
           <td class="px-5 py-3.5">${statusDropdownHtml}</td>
-          <td class="px-5 py-3.5 text-right min-w-[200px]">
+          <td class="px-5 py-3.5 text-right min-w-[260px]">
             <div class="flex items-center justify-end gap-2">
               <button class="btn-cancel-row bg-red-400 text-white hover:bg-red-500 px-3 py-1 rounded font-semibold text-xs transition-colors">
                 Cancel
@@ -683,26 +924,30 @@
       } else {
         tr.innerHTML = `
           <td class="px-5 py-3.5 text-slate-400 text-sm">${rowNum}</td>
-          <td class="px-5 py-3.5 font-semibold text-slate-800 editable-cell cursor-pointer hover:bg-slate-50 transition-colors"
+          <td class="px-5 py-3.5 font-semibold ${(isBlockedByInactiveType || isBlockedByInactiveUser) ? "text-slate-500 cursor-not-allowed" : "text-slate-800 editable-cell cursor-pointer hover:bg-slate-50 transition-colors"}"
               data-id="${escapeHtml(record.ID)}">${escapeHtml(userName)}</td>
-          <td class="px-5 py-3.5 text-slate-600 editable-cell cursor-pointer hover:bg-slate-50 transition-colors"
+          <td class="px-5 py-3.5 ${(isBlockedByInactiveType || isBlockedByInactiveUser) ? "text-slate-500 cursor-not-allowed" : "text-slate-600 editable-cell cursor-pointer hover:bg-slate-50 transition-colors"}"
               data-id="${escapeHtml(record.ID)}">${escapeHtml(itemName)}</td>
-          <td class="px-5 py-3.5 editable-cell cursor-pointer hover:bg-slate-50 transition-colors"
+          <td class="px-5 py-3.5 ${(isBlockedByInactiveType || isBlockedByInactiveUser) ? "cursor-not-allowed" : "editable-cell cursor-pointer hover:bg-slate-50 transition-colors"}"
               data-id="${escapeHtml(record.ID)}">
             <span class="text-slate-700 font-medium">${escapeHtml(typeName)}</span>
+            ${isBlockedByInactiveType ? `<span class="mt-1 inline-flex items-center justify-center text-center leading-none px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/90">Item Inactive</span>` : ""}
+            ${isBlockedByInactiveUser ? `<span class="mt-1 inline-flex items-center justify-center text-center leading-none px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/90">User Inactive</span>` : ""}
           </td>
-          <td class="px-5 py-3.5 text-slate-600 editable-cell cursor-pointer hover:bg-slate-50 transition-colors" data-id="${escapeHtml(record.ID)}">${escapeHtml(assignedDate)}</td>
-          <td class="px-5 py-3.5 text-slate-600 editable-cell cursor-pointer hover:bg-slate-50 transition-colors" data-id="${escapeHtml(record.ID)}">${escapeHtml(returnDate)}</td>
+          <td class="px-5 py-3.5 ${(isBlockedByInactiveType || isBlockedByInactiveUser) ? "text-slate-500 cursor-not-allowed" : "text-slate-600 editable-cell cursor-pointer hover:bg-slate-50 transition-colors"}" data-id="${escapeHtml(record.ID)}">${escapeHtml(assignedDate)}</td>
+          <td class="px-5 py-3.5 ${(isBlockedByInactiveType || isBlockedByInactiveUser) ? "text-slate-500 cursor-not-allowed" : "text-slate-600 editable-cell cursor-pointer hover:bg-slate-50 transition-colors"}" data-id="${escapeHtml(record.ID)}">${escapeHtml(returnDate)}</td>
           <td class="px-5 py-3.5">
-            <span class="px-3 py-1 rounded-full text-xs font-semibold status-badge-clickable"
+            <span class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap inline-block"
                   style="border: 1px solid transparent; ${badgeStyle}"
                   data-id="${escapeHtml(record.ID)}"
-                  data-status="${escapeHtml(rStatus)}"
-                  title="Click to cycle status">${escapeHtml(rStatus)}</span>
+                  data-status="${escapeHtml(rStatus)}">${escapeHtml(rStatus)}</span>
           </td>
-          <td class="px-5 py-3.5 text-right min-w-[200px]">
+          <td class="px-5 py-3.5 text-right min-w-[260px]">
             <div class="flex items-center justify-end gap-2">
-              ${canReassign ? `<button class="btn-reassign-row" data-id="${escapeHtml(record.ID)}" data-uname="${escapeHtml(userName)}">🔄 Reassign</button>` : `<button class="btn-reassign-row-disabled" disabled>🔄 Reassigned</button>`}
+              ${(isBlockedByInactiveType || isBlockedByInactiveUser)
+            ? `<button class="btn-reassign-row-disabled" disabled title="This assignment is locked because ${isBlockedByInactiveUser ? 'the user is' : 'the item type is'} inactive">${isBlockedByInactiveUser ? 'User Inactive' : 'Item Inactive'}</button>`
+            : `${rStatusForBtn.toLowerCase() === "assigned" && !isItemUnderMaintenance(record) ? `<button class="btn-return-row" data-id="${escapeHtml(record.ID)}">📥 Return</button>` : ""}
+                 ${canReassign ? `<button class="btn-reassign-row" data-id="${escapeHtml(record.ID)}" data-uname="${escapeHtml(userName)}">🔄 Reassign</button>` : `<button class="btn-reassign-row-disabled" disabled>🔄 Reassigned</button>`}`}
             </div>
           </td>
         `;
@@ -802,33 +1047,88 @@
         tr.querySelector(".btn-save-row")?.addEventListener("click", () => saveEditedRow());
       } else {
         tr.querySelectorAll(".editable-cell").forEach(cell => {
-          cell.addEventListener("dblclick", () => startInlineEdit(record));
-        });
-
-        const statusBadge = tr.querySelector(".status-badge-clickable");
-        if (statusBadge) {
-          statusBadge.addEventListener("click", async e => {
-            e.stopPropagation();
-            const currentObjStatus = record.assignment_status || record.Assignment_Status || record.Status || "Assigned";
-            let nextStatus = "Assigned";
-            if (currentObjStatus === "Assigned") nextStatus = "Returned";
-            else if (currentObjStatus === "Returned") nextStatus = "Reassigned";
-
-            await quietUpdateRecord(record.ID, { assignment_status: nextStatus });
+          cell.addEventListener("dblclick", () => {
+            if (isItemTypeInactive(record)) {
+              return showToast("Action unavailable. This assignment is locked because its item type is inactive.", "error");
+            }
+            if (isUserInactive(record)) {
+              return showToast("Action unavailable. This assignment is locked because the assigned user is inactive.", "error");
+            }
+            if (isItemUnderMaintenance(record)) {
+              return showToast("Product is under maintenance.", "error");
+            }
+            startInlineEdit(record);
           });
-        }
+        });
+      }
+
+      const returnBtn = tr.querySelector(".btn-return-row");
+      if (returnBtn) {
+        returnBtn.addEventListener("click", e => {
+          e.stopPropagation();
+          if (isItemTypeInactive(record)) {
+            return showToast("Action unavailable. This assignment is locked because its item type is inactive.", "error");
+          }
+          if (isUserInactive(record)) {
+            return showToast("Action unavailable. This assignment is locked because the assigned user is inactive.", "error");
+          }
+          handleQuickReturn(record.ID);
+        });
       }
 
       const reassignBtn = tr.querySelector(".btn-reassign-row");
       if (reassignBtn) {
         reassignBtn.addEventListener("click", e => {
           e.stopPropagation();
+          if (isItemTypeInactive(record)) {
+            return showToast("Action unavailable. This assignment is locked because its item type is inactive.", "error");
+          }
+          if (isUserInactive(record)) {
+            return showToast("Action unavailable. This assignment is locked because the assigned user is inactive.", "error");
+          }
+          if (isItemUnderMaintenance(record)) {
+            return showToast("Product is under maintenance.", "error");
+          }
           openReassignModal(record);
         });
       }
     });
 
     pageInfo.textContent = `Showing ${start + 1}–${Math.min(end, filteredRecords.length)} of ${filteredRecords.length} assignments`;
+  }
+
+  async function handleQuickReturn(id) {
+    setLoading(true);
+    try {
+      const today = todayForCreator();
+      const updateParams = {
+        app_name: CONFIG.app_name,
+        report_name: CONFIG.report_name,
+        id: id,
+        payload: {
+          data: {
+            assignment_status: "Returned",
+            return_date: today
+          }
+        }
+      };
+
+      const execUpdate = async (p) => {
+        if (typeof ZDK !== "undefined" && ZDK.Apps && ZDK.Apps.CREATOR && ZDK.Apps.CREATOR.Data) {
+          return await ZDK.Apps.CREATOR.Data.updateRecord(p);
+        } else {
+          return await ZOHO.CREATOR.DATA.updateRecordById(p);
+        }
+      };
+
+      await execUpdate(updateParams);
+      showToast("Item returned successfully.", "success");
+      await fetchAllRecords(true);
+    } catch (err) {
+      console.error("Return failed:", err);
+      showToast("Return failed.", "error");
+      setLoading(false);
+    }
   }
 
   // Helper quiet update
@@ -856,6 +1156,21 @@
      ⑫ INLINE EDITING LOGIC
   ──────────────────────────────────────────── */
   function startInlineEdit(record) {
+    if (isItemTypeInactive(record)) {
+      showToast("Action unavailable. This assignment is locked because its item type is inactive.", "error");
+      return;
+    }
+    if (isUserInactive(record)) {
+      showToast("Action unavailable. This assignment is locked because the assigned user is inactive.", "error");
+      return;
+    }
+
+    const status = record.assignment_status || record.Assignment_Status || record.Status || "";
+    if (status.toLowerCase() === "reassigned") {
+      showToast("Cannot edit a reassigned record.", "error");
+      return;
+    }
+
     editingRowId = record.ID;
     originalRowData = { ...record };
     editedRowData = {
@@ -988,6 +1303,27 @@
     const newUserId = rAssignedUser.value;
     if (!newUserId) return showToast("Please select a new user.", "error");
 
+    const itemVal = getRecordFieldId(reassignTargetRecord, ITEM_FIELDS);
+    const itemTypeId = _getRecordItemTypeId(reassignTargetRecord);
+
+    const hasSameItem = allRecords.some(r => {
+      const uId = String(getRecordFieldId(r, ASSIGNED_USER_FIELDS));
+      const rSt = (r.assignment_status || r.Assignment_Status || r.Status || "").toLowerCase();
+      if (uId === String(newUserId) && rSt === "assigned") {
+        const rItem = String(getRecordFieldId(r, ITEM_FIELDS));
+        const rType = String(_getRecordItemTypeId(r));
+        if (rItem === String(itemVal) || rType === String(itemTypeId)) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    if (hasSameItem) {
+      const typeName = _getRecordItemTypeName(reassignTargetRecord) || "this item type";
+      return showToast(`User already has an active assignment for ${typeName}.`, "error");
+    }
+
     setLoading(true);
     try {
       const execUpdate = async (params) => {
@@ -1055,6 +1391,133 @@
 
 
   /* ────────────────────────────────────────────
+     STATUS CHANGE MODAL
+  ──────────────────────────────────────────── */
+  function openStatusChangeModal(record) {
+    statusChangeRecord = record;
+    statusChangeTargetId = record.ID;
+
+    // Set Context info
+    smUser.textContent = getRecordFieldDisplay(record, ASSIGNED_USER_FIELDS, usersMap) || "—";
+    smItem.textContent = getRecordFieldDisplay(record, ITEM_FIELDS, itemsMap) || "—";
+
+    const currStatus = record.assignment_status || record.Assignment_Status || record.Status || "Assigned";
+    smCurrentStatus.textContent = currStatus;
+
+    // Style current status roughly mimicking the badge
+    if (currStatus.toLowerCase() === "assigned") smCurrentStatus.className = "text-sm font-semibold truncate text-blue-700";
+    else if (currStatus.toLowerCase() === "returned") smCurrentStatus.className = "text-sm font-semibold truncate text-emerald-700";
+    else smCurrentStatus.className = "text-sm font-semibold truncate text-amber-700";
+
+    const assignedDate = record.assigned_date || record.assigned_date || "";
+    smAssignedDate.textContent = assignedDate ? fmtDate(assignedDate) : "—";
+
+    // Set radio buttons visibility and default selection
+    const radioAssigned = document.getElementById('sm_radio_assigned');
+    const radioReturned = document.getElementById('sm_radio_returned');
+    const radioMaintenance = document.getElementById('sm_radio_maintenance');
+    const inputAssigned = document.querySelector('input[name="sm_new_status"][value="Assigned"]');
+    const inputReturned = document.querySelector('input[name="sm_new_status"][value="Returned"]');
+    const inputMaintenance = document.querySelector('input[name="sm_new_status"][value="Under Maintenance"]');
+
+    // Show all first
+    if (radioAssigned) radioAssigned.classList.remove("hidden");
+    if (radioReturned) radioReturned.classList.remove("hidden");
+    if (radioMaintenance) radioMaintenance.classList.remove("hidden");
+
+    if (currStatus.toLowerCase() === "assigned") {
+      if (radioAssigned) radioAssigned.classList.add("hidden");
+      if (inputReturned) inputReturned.checked = true;
+    } else if (currStatus.toLowerCase() === "returned") {
+      if (radioReturned) radioReturned.classList.add("hidden");
+      if (inputAssigned) inputAssigned.checked = true;
+    } else if (currStatus.toLowerCase() === "under maintenance") {
+      if (radioMaintenance) radioMaintenance.classList.add("hidden");
+      if (inputReturned) inputReturned.checked = true;
+    } else {
+      // Fallback
+      if (inputAssigned) inputAssigned.checked = false;
+      if (inputReturned) inputReturned.checked = false;
+      if (inputMaintenance) inputMaintenance.checked = false;
+    }
+
+    // Reset return date
+    smReturnDate.value = "";
+    const rd = record.return_date || record.return_date || "";
+    if (rd) {
+      // Creator format DD-MMM-YYYY to YYYY-MM-DD
+      const d = parseCreatorDate(rd);
+      if (d) smReturnDate.value = d.toISOString().split("T")[0];
+    }
+
+    // Initial check for return date visibility
+    const isReturnedChecked = inputReturned && inputReturned.checked;
+    smReturnDateGroup.classList.toggle("hidden", !isReturnedChecked);
+
+    statusModal.classList.remove("hidden");
+  }
+
+  function closeStatusChangeModal() {
+    statusModal.classList.add("hidden");
+    statusChangeTargetId = null;
+    statusChangeRecord = null;
+  }
+
+  // Toggle return date field visibility
+  document.querySelectorAll('input[name="sm_new_status"]').forEach(r => {
+    r.addEventListener("change", e => {
+      smReturnDateGroup.classList.toggle("hidden", e.target.value !== "Returned");
+    });
+  });
+
+  cancelStatusChange.addEventListener("click", closeStatusChangeModal);
+  statusModal.addEventListener("click", e => { if (e.target === statusModal) closeStatusChangeModal(); });
+
+  confirmStatusChange.addEventListener("click", async () => {
+    if (!statusChangeTargetId) return;
+
+    const newStatus = document.querySelector('input[name="sm_new_status"]:checked').value;
+
+    const updatePayload = {
+      assignment_status: newStatus
+    };
+
+    if (newStatus === "Returned") {
+      let rdVal = smReturnDate.value;
+      // Auto-fill with current date if no return date is provided
+      if (!rdVal) {
+        rdVal = localDateISO(); // Use current date in YYYY-MM-DD format
+      }
+
+      // Convert YYYY-MM-DD to DD-MMM-YYYY
+      const dateParts = rdVal.split("-");
+      const d = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const creatorFmt = `${String(d.getDate()).padStart(2, '0')}-${months[d.getMonth()]}-${d.getFullYear()}`;
+
+      updatePayload.return_date = creatorFmt;
+
+      // Clear from optimistic lock just in case
+      const tItem = getRecordFieldId(statusChangeRecord, ITEM_FIELDS);
+      if (tItem) optimisticallyAssignedItemIds.delete(String(tItem));
+    }
+
+    setLoading(true);
+    try {
+      await quietUpdateRecord(statusChangeTargetId, updatePayload);
+      showToast("Status updated successfully.");
+      closeStatusChangeModal();
+      await fetchAllRecords();
+    } catch (err) {
+      console.warn("Status change error:", err);
+      showToast("Failed to update status.", "error");
+      closeStatusChangeModal();
+      setLoading(false);
+    }
+  });
+
+
+  /* ────────────────────────────────────────────
      ⑭ ADD FORM EVENTS
   ──────────────────────────────────────────── */
   addForm.addEventListener("submit", async e => {
@@ -1111,6 +1574,9 @@
         },
       });
 
+      // Optimistically hide this item from dropdown
+      optimisticallyAssignedItemIds.add(String(iId));
+
       showToast("Assignment created successfully! 🎉");
       addForm.reset();
 
@@ -1164,10 +1630,233 @@
     searchDebounceTimer = setTimeout(applyFiltersAndRender, 280);
   });
 
+  /* ────────────────────────────────────────────
+     ⑯ COLUMN HEADER SORT / FILTER LOGIC
+  ──────────────────────────────────────────── */
+
+  /**
+   * Extract a display value from a record for a given column key.
+   */
+  function _extractColumnValue(r, col) {
+    switch (col) {
+      case "user": return getRecordFieldDisplay(r, ASSIGNED_USER_FIELDS, usersMap) || "—";
+      case "item": return getRecordFieldDisplay(r, ITEM_FIELDS, itemsMap) || "—";
+      case "itemType": return _getRecordItemTypeName(r) || "—";
+      default: return "";
+    }
+  }
+
+  /**
+   * Populate the "Filter by …" value lists inside the User, Item, ItemType column dropdowns.
+   * Called after every applyFiltersAndRender so lists stay in sync with data.
+   */
+  function populateColumnFilters() {
+    const cols = ["user", "item", "itemType"];
+    cols.forEach(col => {
+      const dropdown = document.getElementById(`colFilter-${col}`);
+      if (!dropdown) return;
+
+      const optionsContainer = dropdown.querySelector(".col-filter-options");
+      if (!optionsContainer) return;
+
+      // Collect unique display values from ALL records
+      const uniqueVals = new Set();
+      allRecords.forEach(r => uniqueVals.add(_extractColumnValue(r, col)));
+
+      const sorted = Array.from(uniqueVals).sort((a, b) => {
+        if (a === "—") return 1;
+        if (b === "—") return -1;
+        return a.localeCompare(b);
+      });
+
+      optionsContainer.innerHTML = "";
+
+      // "All" option to clear filter
+      const allOpt = document.createElement("div");
+      allOpt.className = `col-filter-option${!columnFilters[col] ? " selected" : ""}`;
+      allOpt.textContent = `All`;
+      allOpt.dataset.action = "valFilter";
+      allOpt.dataset.value = "";
+      optionsContainer.appendChild(allOpt);
+
+      sorted.forEach(val => {
+        const opt = document.createElement("div");
+        opt.className = `col-filter-option${columnFilters[col] === val ? " selected" : ""}`;
+        opt.textContent = val;
+        opt.dataset.action = "valFilter";
+        opt.dataset.value = val;
+        optionsContainer.appendChild(opt);
+      });
+    });
+  }
+
+  /**
+   * Sync the visual state of column filter buttons and sort option highlights.
+   */
+  function syncColumnFilterUI() {
+    // Highlight active sort options across all dropdowns
+    document.querySelectorAll('.col-filter-option[data-action="sort"]').forEach(opt => {
+      opt.classList.toggle("selected", colSorts.includes(opt.dataset.sort));
+    });
+
+    // Highlight active status filter options
+    document.querySelectorAll('#colFilter-status .col-filter-option[data-action="filter"]').forEach(opt => {
+      opt.classList.toggle("selected", opt.dataset.value === colStatusFilter);
+    });
+
+    // Update button .active class for each column
+    document.querySelectorAll(".col-filter-btn").forEach(btn => {
+      const col = btn.dataset.col;
+      let isActive = false;
+
+      if (col === "status") {
+        isActive = !!colStatusFilter;
+      } else if (col === "assignedDate" || col === "returnDate") {
+        // Active if colSorts contains a sort related to this column
+        const prefix = col === "assignedDate" ? "assigned_" : "return_";
+        isActive = colSorts.some(s => s.startsWith(prefix));
+      } else {
+        // user, item, itemType — active if sort or filter is set
+        isActive = !!columnFilters[col] || colSorts.some(s => s.startsWith(col + "_"));
+      }
+
+      btn.classList.toggle("active", isActive);
+    });
+
+    // Highlight direct User sort arrow buttons
+    document.querySelectorAll(".inline-sort-btn[data-inline-sort]").forEach((btn) => {
+      btn.classList.toggle("active", colSorts.includes(btn.dataset.inlineSort));
+    });
+  }
+
+  // Wire up column filter dropdown interactions
+  (function initColumnFilters() {
+    let openColFilter = null;
+
+    // Direct sort arrows (no dropdown) for table headers
+    document.querySelectorAll(".inline-sort-btn[data-inline-sort]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const sortKey = btn.dataset.inlineSort;
+        const sortPrefix = `${sortKey.split("_")[0]}_`;
+        const existingIdx = colSorts.findIndex((s) => s.startsWith(sortPrefix));
+
+        if (existingIdx !== -1) {
+          if (colSorts[existingIdx] === sortKey) {
+            colSorts.splice(existingIdx, 1);
+          } else {
+            colSorts[existingIdx] = sortKey;
+          }
+        } else {
+          colSorts.push(sortKey);
+        }
+
+        applyFiltersAndRender();
+      });
+    });
+
+    // Toggle dropdown open/close
+    document.querySelectorAll(".col-filter-btn").forEach(btn => {
+      btn.addEventListener("click", e => {
+        e.stopPropagation();
+        const col = btn.dataset.col;
+        const dropdown = document.getElementById(`colFilter-${col}`);
+        if (!dropdown) return;
+
+        const isOpen = dropdown.classList.contains("open");
+
+        if (openColFilter && openColFilter !== dropdown) {
+          openColFilter.classList.remove("open");
+        }
+
+        dropdown.classList.toggle("open", !isOpen);
+        
+        if (!isOpen) {
+          // Use fixed positioning to break out of the overflow-x-auto table wrapper
+          const rect = btn.getBoundingClientRect();
+          dropdown.style.position = 'fixed';
+          dropdown.style.top = `${rect.bottom + 6}px`;
+          // Prevent dropdown from going off the right edge of the screen
+          const dropdownWidth = 180; // CSS min-width
+          if (rect.left + dropdownWidth > window.innerWidth) {
+            dropdown.style.left = `${window.innerWidth - dropdownWidth - 10}px`;
+          } else {
+            dropdown.style.left = `${rect.left}px`;
+          }
+        }
+
+        openColFilter = !isOpen ? dropdown : null;
+      });
+    });
+
+    // Close dropdown on scroll to prevent it from floating since it's fixed
+    window.addEventListener("scroll", (e) => {
+      if (openColFilter && !openColFilter.contains(e.target)) {
+        openColFilter.classList.remove("open");
+        openColFilter = null;
+      }
+    }, true);
+
+    // Handle clicks on options inside dropdowns
+    document.querySelectorAll(".col-filter-dropdown").forEach(dropdown => {
+      dropdown.addEventListener("click", e => {
+        e.stopPropagation();
+        const opt = e.target.closest(".col-filter-option");
+        if (!opt) return;
+
+        const action = opt.dataset.action;
+        const col = dropdown.id.replace("colFilter-", "");
+
+        if (action === "sort") {
+          const sortKey = opt.dataset.sort;
+          const prefix = col === "assignedDate" ? "assigned_" : col === "returnDate" ? "return_" : col + "_";
+
+          const existingIdx = colSorts.findIndex(s => s.startsWith(prefix));
+          if (existingIdx !== -1) {
+            if (colSorts[existingIdx] === sortKey) {
+              // Clicked same sort again -> remove it
+              colSorts.splice(existingIdx, 1);
+            } else {
+              // Clicked different direction for same column -> replace it
+              colSorts[existingIdx] = sortKey;
+            }
+          } else {
+            // New column sort -> add to the end (sub-sort)
+            colSorts.push(sortKey);
+          }
+        } else if (action === "filter") {
+          // Status filter toggle
+          const val = opt.dataset.value;
+          colStatusFilter = (colStatusFilter === val) ? "" : val;
+        } else if (action === "clear") {
+          // Clear status filter
+          colStatusFilter = "";
+        } else if (action === "valFilter") {
+          // Value filter for User/Item/ItemType
+          const val = opt.dataset.value;
+          if (columnFilters.hasOwnProperty(col)) {
+            columnFilters[col] = (columnFilters[col] === val) ? "" : val;
+          }
+        }
+
+        dropdown.classList.remove("open");
+        openColFilter = null;
+        applyFiltersAndRender();
+      });
+    });
+
+    // Close on outside click
+    document.addEventListener("click", () => {
+      if (openColFilter) {
+        openColFilter.classList.remove("open");
+        openColFilter = null;
+      }
+    });
+  })();
+
   filterStatus.addEventListener("change", applyFiltersAndRender);
   filterUser.addEventListener("change", applyFiltersAndRender);
   filterItemType.addEventListener("change", applyFiltersAndRender);
-  sortSelect.addEventListener("change", applyFiltersAndRender);
 
   perPageSelect.addEventListener("change", () => {
     perPage = parseInt(perPageSelect.value, 10);
@@ -1339,6 +2028,7 @@
     if (s === "assigned") return "background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe;";
     if (s === "returned") return "background: #dcfce7; color: #15803d; border-color: #bbf7d0;";
     if (s === "reassigned") return "background: #fef3c7; color: #d97706; border-color: #fde68a;";
+    if (s === "under maintenance") return "background: #fee2e2; color: #b91c1c; border-color: #fecaca;";
     return "background: #f1f5f9; color: #64748b; border-color: #e2e8f0;";
   }
 

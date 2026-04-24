@@ -238,6 +238,35 @@
     tr.data-row { transition: background .15s; }
     tr.data-row:hover { background: #f5f3ff !important; }
 
+    /* Table Header Sort Arrows */
+    .th-content {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .inline-sort-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 4px;
+    }
+    .inline-sort-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 5px;
+      color: #94a3b8;
+      line-height: 0;
+      transition: background .15s, color .15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .inline-sort-btn:hover { background: #eef2ff; color: #4f46e5; }
+    .inline-sort-btn.active { background: #4f46e5; color: #fff; }
+    .sort-arrow { width: 16px; height: 16px; display: block; }
+
     /* Item Status Badges */
     .badge-assigned {
       background: #dbeafe; color: #1d4ed8;
@@ -621,33 +650,6 @@
         </div>
       </div>
 
-      <!-- Sort -->
-      <div class="filter-group" style="min-width:195px">
-        <span class="filter-label">Sort By</span>
-        <div class="cdd-wrapper" id="cdd-sort">
-          <select id="sortSelect" class="cdd-native">
-            <option value="newest">Created: Newest</option>
-            <option value="oldest">Created: Oldest</option>
-            <option value="name_az">Item Name: A → Z</option>
-            <option value="name_za">Item Name: Z → A</option>
-            <option value="brand_az">Brand: A → Z</option>
-          </select>
-          <div class="cdd-trigger" id="cdd-sort-trigger">
-            <span class="cdd-selected-label">↓ Created: Newest</span>
-            <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
-            </svg>
-          </div>
-          <div class="cdd-list" id="cdd-sort-list">
-            <div class="cdd-option selected" data-value="newest">↓ Created: Newest</div>
-            <div class="cdd-option" data-value="oldest">↑ Created: Oldest</div>
-            <div class="cdd-option" data-value="name_az">A → Z Item Name</div>
-            <div class="cdd-option" data-value="name_za">Z → A Item Name</div>
-            <div class="cdd-option" data-value="brand_az">A → Z Brand</div>
-          </div>
-        </div>
-      </div>
-
       <!-- Per Page -->
       <div class="filter-group" style="min-width:130px">
         <span class="filter-label">Per Page</span>
@@ -723,12 +725,84 @@
         <thead>
           <tr>
             <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider w-8">#</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item Name</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Brand</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item Type</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Item Status</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">SN Number</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Created</th>
+            <!-- ITEM NAME -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Item Name
+                <span class="inline-sort-controls" title="Sort Item Name">
+                  <button class="inline-sort-btn" data-inline-sort="name_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="name_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- BRAND -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Brand
+                <span class="inline-sort-controls" title="Sort Brand">
+                  <button class="inline-sort-btn" data-inline-sort="brand_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="brand_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- ITEM TYPE -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Item Type
+                <span class="inline-sort-controls" title="Sort Item Type">
+                  <button class="inline-sort-btn" data-inline-sort="itemType_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="itemType_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- ITEM STATUS -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Item Status
+                <span class="inline-sort-controls" title="Sort Item Status">
+                  <button class="inline-sort-btn" data-inline-sort="status_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="status_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- SN NUMBER -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">SN Number
+                <span class="inline-sort-controls" title="Sort SN Number">
+                  <button class="inline-sort-btn" data-inline-sort="sn_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="sn_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <!-- CREATED -->
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Created
+                <span class="inline-sort-controls" title="Sort Created Date">
+                  <button class="inline-sort-btn" data-inline-sort="created_asc" title="Oldest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="created_desc" title="Newest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </span>
+              </span>
+            </th>
             <th class="text-right px-5 py-4 font-bold text-slate-500 uppercase tracking-wider w-[160px]">Actions</th>
           </tr>
         </thead>
@@ -774,7 +848,6 @@
       const dropdowns = [
         { wrapperId: 'cdd-status',      triggerId: 'cdd-status-trigger',      listId: 'cdd-status-list',      nativeId: 'filterStatus'    },
         { wrapperId: 'cdd-filtertype',  triggerId: 'cdd-filtertype-trigger',  listId: 'cdd-filtertype-list',  nativeId: 'filterItemType'  },
-        { wrapperId: 'cdd-sort',        triggerId: 'cdd-sort-trigger',        listId: 'cdd-sort-list',        nativeId: 'sortSelect'      },
         { wrapperId: 'cdd-perpage',     triggerId: 'cdd-perpage-trigger',     listId: 'cdd-perpage-list',     nativeId: 'perPageSelect'   },
         { wrapperId: 'cdd-show-deleted', triggerId: 'cdd-show-deleted-trigger', listId: 'cdd-show-deleted-list', nativeId: 'filterDeleted' },
         { wrapperId: 'cdd-form-itemtype', triggerId: 'cdd-form-itemtype-trigger', listId: 'cdd-form-itemtype-list', nativeId: 'f_item_type' },

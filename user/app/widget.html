@@ -580,6 +580,54 @@
       background: #dcfce7;
       border-color: #86efac;
     }
+
+    /* Inline Sort Controls */
+    .sort-arrow {
+      width: 16px;
+      height: 16px;
+      display: block;
+    }
+
+    .inline-sort-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 4px;
+    }
+
+    .inline-sort-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 5px;
+      color: #94a3b8;
+      line-height: 0;
+      transition: background .15s, color .15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .inline-sort-btn:hover {
+      background: #eef2ff;
+      color: #4f46e5;
+    }
+
+    .inline-sort-btn.active {
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    .inline-sort-btn .sort-arrow {
+      min-width: auto;
+    }
+
+    th .th-content {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
   </style>
 </head>
 
@@ -708,7 +756,9 @@
           <div class="cdd-trigger" id="cdd-show-deleted-trigger">
             <span class="cdd-selected-label">Active Records</span>
             <svg class="cdd-chevron" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+              <path fill-rule="evenodd"
+                d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                clip-rule="evenodd" />
             </svg>
           </div>
           <div class="cdd-list" id="cdd-show-deleted-list">
@@ -801,11 +851,86 @@
         <thead>
           <tr>
             <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider w-8">#</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">User Name</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Email</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Contact</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Status</th>
-            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Created</th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">User Name
+                <span class="inline-sort-controls" title="Sort User Name">
+                  <button class="inline-sort-btn" data-inline-sort="name_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="name_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Email
+                <span class="inline-sort-controls" title="Sort Email">
+                  <button class="inline-sort-btn" data-inline-sort="email_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="email_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Contact
+                <span class="inline-sort-controls" title="Sort Contact">
+                  <button class="inline-sort-btn" data-inline-sort="contact_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="contact_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Status
+                <span class="inline-sort-controls" title="Sort Status">
+                  <button class="inline-sort-btn" data-inline-sort="status_asc" title="A to Z">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="status_desc" title="Z to A">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
+            <th class="text-left px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">
+              <span class="th-content">Created
+                <span class="inline-sort-controls" title="Sort Created Date">
+                  <button class="inline-sort-btn" data-inline-sort="created_asc" title="Oldest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 12L10 7L15 12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="inline-sort-btn" data-inline-sort="created_desc" title="Newest First">
+                    <svg class="sort-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M5 8L10 13L15 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </span>
+              </span>
+            </th>
             <th class="text-right px-5 py-4 font-bold text-slate-500 uppercase tracking-wider">Actions</th>
           </tr>
         </thead>

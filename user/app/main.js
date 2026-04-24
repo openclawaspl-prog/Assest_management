@@ -13,6 +13,7 @@
     app_name: "asset-assignment-management",   // ← Replace with your Zoho Creator app link name
     report_name: "users_Report",
     form_name: "users",
+    assignments_report: "assignments_Report",
   };
 
   /* ────────────────────────────────────────────
@@ -25,6 +26,13 @@
   let deleteTargetId = null;
   let deleteTargetName = "";
   let isShowingDeleted = false;
+  let assignedUsersModal = null;
+  let assignedUsersName = null;
+  let assignedUsersList = null;
+  let assignedUsersCancelBtn = null;
+  let assignedUsersRemoveBtn = null;
+  let pendingAssignedUsersAction = null;
+  let colSorts = [];  // Track active column sorts for inline buttons
 
   const CACHE_KEY = `cache_${CONFIG.report_name}`;
   const SYNC_KEY = `last_sync_${CONFIG.report_name}`;
@@ -117,7 +125,7 @@
     contact_number: {
       required: false,
       // accepts optional +, digits, spaces, dashes, parens; 10 digits total
-      pattern: /^[+]?[\d\s\-().]{10}$/,
+      pattern: /^[+]?[\d\s\-().]{9}$/,
       label: "Contact Number",
     },
     status: {
@@ -360,6 +368,7 @@
         try {
           const response = await ZOHO.CREATOR.DATA.getRecords(params);
           data = response.data || [];
+          console.log(data);
           if (response && response.record_cursor && data.length === 200) {
             cursor = response.record_cursor;
           } else {
@@ -407,6 +416,13 @@
     return Array.isArray(record.Delete_Flag) && record.Delete_Flag.includes("true");
   }
 
+  function updateSortButtonStates() {
+    // Highlight direct sort arrow buttons
+    document.querySelectorAll(".inline-sort-btn[data-inline-sort]").forEach((btn) => {
+      btn.classList.toggle("active", colSorts.includes(btn.dataset.inlineSort));
+    });
+  }
+
   function applyFiltersAndRender() {
     const searchText = searchInput.value.trim().toLowerCase();
     const statusVal = filterStatus.value;
@@ -437,8 +453,52 @@
       });
     }
 
-    // Step 3 – Sort
+    // Step 3 – Sort (prioritize inline sorts, fallback to dropdown sort)
     result.sort((a, b) => {
+      // Apply inline sorts first (in order)
+      for (const sortKey of colSorts) {
+        const [col, dir] = sortKey.split("_");
+        let aVal, bVal;
+
+        switch (col) {
+          case "name":
+            aVal = (a.user_name || "").toLowerCase();
+            bVal = (b.user_name || "").toLowerCase();
+            break;
+          case "email":
+            aVal = (a.email || "").toLowerCase();
+            bVal = (b.email || "").toLowerCase();
+            break;
+          case "contact":
+            aVal = (a.contact_number || "").toLowerCase();
+            bVal = (b.contact_number || "").toLowerCase();
+            break;
+          case "status":
+            aVal = (a.status || "").toLowerCase();
+            bVal = (b.status || "").toLowerCase();
+            break;
+          case "created":
+            aVal = new Date(a.Added_Time || 0);
+            bVal = new Date(b.Added_Time || 0);
+            break;
+          default:
+            aVal = "";
+            bVal = "";
+        }
+
+        let cmp = 0;
+        if (typeof aVal === "string") {
+          cmp = aVal.localeCompare(bVal);
+        } else {
+          cmp = aVal > bVal ? 1 : aVal < bVal ? -1 : 0;
+        }
+
+        if (cmp !== 0) {
+          return dir === "desc" ? -cmp : cmp;
+        }
+      }
+
+      // Fallback to dropdown sort
       switch (sortVal) {
         case "newest":
           return new Date(b.Added_Time || 0) - new Date(a.Added_Time || 0);
@@ -456,6 +516,7 @@
     filteredRecords = result;
     currentPage = 1;
     updateStats();
+    updateSortButtonStates();
     renderTable();
     renderPagination();
   }
@@ -760,8 +821,125 @@
   }
 
   async function toggleStatus(recordId, currentStatus) {
-    // If we're currently editing, avoid toggling during edit if it confuses user, but we can allow it
     const newStatus = (currentStatus || "").toLowerCase() === "active" ? "Inactive" : "Active";
+
+    function getLookupId(value) {
+      if (!value) return "";
+      if (typeof value === "object") return String(value.ID || "");
+      return String(value);
+    }
+
+    function getLookupLabel(value) {
+      if (!value) return "";
+      if (typeof value === "object") {
+        return String(value.display_value || value.user_name || value.name || value.ID || "").trim();
+      }
+      return String(value).trim();
+    }
+
+    async function getAssignmentsForUser(userId) {
+      const assignmentsRes = await ZOHO.CREATOR.DATA.getRecords({
+        app_name: CONFIG.app_name,
+        report_name: CONFIG.assignments_report,
+        max_records: 500
+      });
+
+      const allAssignments = assignmentsRes?.data || [];
+      console.log(`Found ${allAssignments.length} total assignments`);
+
+      // Filter for Assigned status (check multiple field name variations)
+      const assignedAssignments = allAssignments.filter((rec) => {
+        const status = String(rec.assignment_status || rec.Assignment_Status || rec.Status || "").toLowerCase();
+        return status === "assigned";
+      });
+      console.log(`Found ${assignedAssignments.length} assigned assignments`);
+      console.log("Sample assignment record:", assignedAssignments[0]); // Log first assignment to see structure
+
+      // Filter for assignments to this specific user
+      const userAssignments = assignedAssignments.filter((rec) => {
+        const userLookup = rec.Assigned_User || rec.assigned_user || rec.User || rec.user;
+        const assignedUserId = getLookupId(userLookup);
+        console.log(`Assignment ${rec.ID}: userLookup=`, userLookup, `→ extractedId=`, assignedUserId, `→ matches=${assignedUserId === String(userId)}`);
+        const matches = assignedUserId && assignedUserId === String(userId);
+        if (matches) console.log(`✅ Assignment ${rec.ID} matches user ${userId}`);
+        return matches;
+      });
+      console.log(`Found ${userAssignments.length} assignments for this user`);
+
+      const items = [];
+      const itemSet = new Set();
+      userAssignments.forEach((rec) => {
+        const itemLookup = rec.Item || rec.item || rec.Items || rec.items;
+        const itemLabel = getLookupLabel(itemLookup);
+        if (itemLabel && !itemSet.has(itemLabel)) {
+          itemSet.add(itemLabel);
+          items.push(itemLabel);
+        }
+      });
+
+      return { assignments: userAssignments, items };
+    }
+
+    async function removeAssignmentsAndDeactivate(userName, assignments) {
+      setLoading(true);
+      try {
+        for (const rec of assignments) {
+          await ZOHO.CREATOR.DATA.updateRecordById({
+            app_name: CONFIG.app_name,
+            report_name: CONFIG.assignments_report,
+            id: rec.ID,
+            payload: {
+              data: {
+                assignment_status: "Returned",
+                Assignment_Status: "Returned"
+              }
+            },
+          });
+        }
+
+        await ZOHO.CREATOR.DATA.updateRecordById({
+          app_name: CONFIG.app_name,
+          report_name: CONFIG.report_name,
+          id: recordId,
+          payload: {
+            data: {
+              status: "Inactive"
+            }
+          },
+        });
+
+        showToast(`Removed ${assignments.length} assignment(s). "${userName}" is now Inactive.`);
+        await fetchAllRecords();
+      } catch (err) {
+        console.error("Remove assignments and deactivate error:", err);
+        showToast("Failed to remove assigned products from user.", "error");
+        setLoading(false);
+      }
+    }
+
+    // ── SAFEGUARD: Prevent Inactive if user has assignments ──
+    if (newStatus === "Inactive") {
+      setLoading(true);
+      try {
+        const assignmentData = await getAssignmentsForUser(recordId);
+        if (assignmentData && assignmentData.assignments && assignmentData.assignments.length > 0) {
+          const rec = allRecords.find(r => r.ID === recordId);
+          const name = rec ? (rec.user_name || "this user") : "this user";
+          setLoading(false);
+          openAssignedUsersModal(name, assignmentData.items, async () => {
+            await removeAssignmentsAndDeactivate(name, assignmentData.assignments);
+          });
+          return;
+        }
+        setLoading(false);
+      } catch (err) {
+        console.warn("Assignment check failed:", err);
+        setLoading(false);
+        showToast("Error checking assignments. Please try again.", "error");
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       await ZOHO.CREATOR.DATA.updateRecordById({
@@ -790,6 +968,93 @@
       cancelEditMode();
     }
   });
+
+  /* ────────────────────────────────────────────
+     ⑬ ASSIGNED USERS MODAL (for status toggle)
+  ──────────────────────────────────────────── */
+  function ensureAssignedUsersModal() {
+    // Remove old modal if exists to ensure fresh initialization
+    const oldModal = document.getElementById("assignedUsersModal");
+    if (oldModal) oldModal.remove();
+
+    assignedUsersModal = document.createElement("div");
+    assignedUsersModal.id = "assignedUsersModal";
+    assignedUsersModal.className = "hidden fixed inset-0 z-[1100] flex items-center justify-center bg-black/40 p-4";
+    assignedUsersModal.innerHTML = `
+      <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-100">
+          <h3 class="text-lg font-bold text-slate-800">Assigned Products Found</h3>
+          <p class="text-sm text-slate-500 mt-1">This user currently has assigned products.</p>
+        </div>
+        <div class="px-6 py-4 space-y-3">
+          <p class="text-sm text-slate-700">User: <span id="assignedUsersItemTypeName" class="font-semibold text-slate-900"></span></p>
+          <div>
+            <p class="text-sm font-semibold text-slate-700 mb-2">Assigned products:</p>
+            <ul id="assignedUsersList" class="list-disc pl-5 text-sm text-slate-700 max-h-48 overflow-auto space-y-1"></ul>
+          </div>
+        </div>
+        <div class="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button id="assignedUsersCancelBtn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors">Cancel</button>
+          <button id="assignedUsersRemoveBtn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors">Remove Assigned Products</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(assignedUsersModal);
+
+    assignedUsersName = document.getElementById("assignedUsersItemTypeName");
+    assignedUsersList = document.getElementById("assignedUsersList");
+    assignedUsersCancelBtn = document.getElementById("assignedUsersCancelBtn");
+    assignedUsersRemoveBtn = document.getElementById("assignedUsersRemoveBtn");
+
+    assignedUsersCancelBtn.addEventListener("click", closeAssignedUsersModal);
+    assignedUsersModal.addEventListener("click", (e) => {
+      if (e.target === assignedUsersModal) closeAssignedUsersModal();
+    });
+
+    assignedUsersRemoveBtn.addEventListener("click", async () => {
+      if (!pendingAssignedUsersAction) {
+        closeAssignedUsersModal();
+        return;
+      }
+
+      const runAction = pendingAssignedUsersAction;
+      closeAssignedUsersModal();
+      await runAction();
+    });
+  }
+
+  function openAssignedUsersModal(userName, items, onConfirmRemove) {
+    ensureAssignedUsersModal();
+    pendingAssignedUsersAction = onConfirmRemove;
+
+    if (assignedUsersName) {
+      assignedUsersName.textContent = userName || "this user";
+    }
+
+    if (assignedUsersList) {
+      assignedUsersList.innerHTML = "";
+      if (!items || !items.length) {
+        const li = document.createElement("li");
+        li.textContent = "Unknown product";
+        assignedUsersList.appendChild(li);
+      } else {
+        items.forEach((item) => {
+          const li = document.createElement("li");
+          li.textContent = item;
+          assignedUsersList.appendChild(li);
+        });
+      }
+    }
+
+    assignedUsersModal.classList.remove("hidden");
+  }
+
+  function closeAssignedUsersModal() {
+    if (!assignedUsersModal) return;
+    assignedUsersModal.classList.add("hidden");
+    pendingAssignedUsersAction = null;
+  }
 
   /* ────────────────────────────────────────────
      ⑭ DELETE MODAL
@@ -883,6 +1148,29 @@
 
   filterStatus.addEventListener("change", applyFiltersAndRender);
   sortSelect.addEventListener("change", applyFiltersAndRender);
+
+  // Direct sort arrows (inline buttons) for table headers
+  document.addEventListener("click", (e) => {
+    const sortBtn = e.target.closest(".inline-sort-btn[data-inline-sort]");
+    if (!sortBtn) return;
+
+    e.stopPropagation();
+    const sortKey = sortBtn.dataset.inlineSort;
+    const sortPrefix = `${sortKey.split("_")[0]}_`;
+    const existingIdx = colSorts.findIndex((s) => s.startsWith(sortPrefix));
+
+    if (existingIdx !== -1) {
+      if (colSorts[existingIdx] === sortKey) {
+        colSorts.splice(existingIdx, 1);
+      } else {
+        colSorts[existingIdx] = sortKey;
+      }
+    } else {
+      colSorts.push(sortKey);
+    }
+
+    applyFiltersAndRender();
+  });
 
   perPageSelect.addEventListener("change", () => {
     perPage = parseInt(perPageSelect.value, 10);

@@ -14,6 +14,8 @@
     report_name: "users_Report",
     form_name: "users",
     assignments_report: "assignments_Report",
+    items_report: "items_Report",
+    item_types_report: "item_types_Report",
   };
 
   /* ────────────────────────────────────────────
@@ -820,69 +822,133 @@
     }
   }
 
+  /* ────────────────────────────────────────────
+     SHARED HELPERS (used by toggleStatus & delete safeguard)
+  ──────────────────────────────────────────── */
+  function getLookupId(value) {
+    if (!value) return "";
+    if (typeof value === "object") return String(value.ID || "");
+    return String(value);
+  }
+
+  function getLookupLabel(value) {
+    if (!value) return "";
+    if (typeof value === "object") {
+      return String(value.display_value || value.user_name || value.name || value.ID || "").trim();
+    }
+    return String(value).trim();
+  }
+
+  async function getAssignmentsForUser(userId) {
+    const assignmentsRes = await ZOHO.CREATOR.DATA.getRecords({
+      app_name: CONFIG.app_name,
+      report_name: CONFIG.assignments_report,
+      max_records: 500
+    });
+
+    const allAssignments = assignmentsRes?.data || [];
+    console.log(`Found ${allAssignments.length} total assignments`);
+
+    const assignedAssignments = allAssignments.filter((rec) => {
+      const status = String(rec.assignment_status || rec.Assignment_Status || rec.Status || "").toLowerCase();
+      return status === "assigned";
+    });
+    console.log(`Found ${assignedAssignments.length} assigned assignments`);
+
+    const userAssignments = assignedAssignments.filter((rec) => {
+      const userLookup = rec.Assigned_User || rec.assigned_user || rec.User || rec.user;
+      const assignedUserId = getLookupId(userLookup);
+      return assignedUserId && assignedUserId === String(userId);
+    });
+    console.log(`Found ${userAssignments.length} assignments for user ${userId}`);
+
+    // ── Fetch actual Item records to get readable names ──
+    let itemsMap = new Map();  // itemId → { item_name, itemTypeId }
+    let itemTypesMap = new Map();  // itemTypeId → item_type_name
+    try {
+      const itemIds = new Set();
+      userAssignments.forEach((rec) => {
+        const itemLookup = rec.Item || rec.item || rec.Items || rec.items;
+        const itemId = getLookupId(itemLookup);
+        if (itemId) itemIds.add(itemId);
+      });
+
+      if (itemIds.size > 0) {
+        // Fetch all items (we can't filter by multiple IDs easily, so fetch all)
+        const itemsRes = await ZOHO.CREATOR.DATA.getRecords({
+          app_name: CONFIG.app_name,
+          report_name: CONFIG.items_report,
+          max_records: 500
+        });
+        const allItems = itemsRes?.data || [];
+        const itemTypeIds = new Set();
+        allItems.forEach((item) => {
+          const id = String(item.ID);
+          if (itemIds.has(id)) {
+            const itemTypeLookup = item.Item_Type || item.item_type;
+            const itemTypeId = getLookupId(itemTypeLookup);
+            itemsMap.set(id, {
+              item_name: item.item_name || item.Item_Name || item.name || id,
+              itemTypeId: itemTypeId
+            });
+            if (itemTypeId) itemTypeIds.add(itemTypeId);
+          }
+        });
+
+        // Fetch item types for readable type names
+        if (itemTypeIds.size > 0) {
+          const typesRes = await ZOHO.CREATOR.DATA.getRecords({
+            app_name: CONFIG.app_name,
+            report_name: CONFIG.item_types_report,
+            max_records: 200
+          });
+          const allTypes = typesRes?.data || [];
+          allTypes.forEach((t) => {
+            if (itemTypeIds.has(String(t.ID))) {
+              itemTypesMap.set(String(t.ID), t.item_type_name || t.Item_Type_Name || t.name || String(t.ID));
+            }
+          });
+        }
+      }
+    } catch (err) {
+      console.warn("Failed to fetch item/type names, falling back to IDs:", err);
+    }
+
+    // Build rich display labels: "Item Name (Item Type)"
+    const items = [];
+    const itemSet = new Set();
+    userAssignments.forEach((rec) => {
+      const itemLookup = rec.Item || rec.item || rec.Items || rec.items;
+      const itemId = getLookupId(itemLookup);
+      if (!itemId || itemSet.has(itemId)) return;
+      itemSet.add(itemId);
+
+      const itemInfo = itemsMap.get(itemId);
+      if (itemInfo) {
+        const typeName = itemInfo.itemTypeId ? itemTypesMap.get(itemInfo.itemTypeId) : null;
+        items.push(typeName ? `${itemInfo.item_name} (${typeName})` : itemInfo.item_name);
+      } else {
+        // Fallback to lookup label if item fetch failed
+        items.push(getLookupLabel(itemLookup) || itemId);
+      }
+    });
+
+    return { assignments: userAssignments, items };
+  }
+
   async function toggleStatus(recordId, currentStatus) {
     const newStatus = (currentStatus || "").toLowerCase() === "active" ? "Inactive" : "Active";
 
-    function getLookupId(value) {
-      if (!value) return "";
-      if (typeof value === "object") return String(value.ID || "");
-      return String(value);
-    }
-
-    function getLookupLabel(value) {
-      if (!value) return "";
-      if (typeof value === "object") {
-        return String(value.display_value || value.user_name || value.name || value.ID || "").trim();
-      }
-      return String(value).trim();
-    }
-
-    async function getAssignmentsForUser(userId) {
-      const assignmentsRes = await ZOHO.CREATOR.DATA.getRecords({
-        app_name: CONFIG.app_name,
-        report_name: CONFIG.assignments_report,
-        max_records: 500
-      });
-
-      const allAssignments = assignmentsRes?.data || [];
-      console.log(`Found ${allAssignments.length} total assignments`);
-
-      // Filter for Assigned status (check multiple field name variations)
-      const assignedAssignments = allAssignments.filter((rec) => {
-        const status = String(rec.assignment_status || rec.Assignment_Status || rec.Status || "").toLowerCase();
-        return status === "assigned";
-      });
-      console.log(`Found ${assignedAssignments.length} assigned assignments`);
-      console.log("Sample assignment record:", assignedAssignments[0]); // Log first assignment to see structure
-
-      // Filter for assignments to this specific user
-      const userAssignments = assignedAssignments.filter((rec) => {
-        const userLookup = rec.Assigned_User || rec.assigned_user || rec.User || rec.user;
-        const assignedUserId = getLookupId(userLookup);
-        console.log(`Assignment ${rec.ID}: userLookup=`, userLookup, `→ extractedId=`, assignedUserId, `→ matches=${assignedUserId === String(userId)}`);
-        const matches = assignedUserId && assignedUserId === String(userId);
-        if (matches) console.log(`✅ Assignment ${rec.ID} matches user ${userId}`);
-        return matches;
-      });
-      console.log(`Found ${userAssignments.length} assignments for this user`);
-
-      const items = [];
-      const itemSet = new Set();
-      userAssignments.forEach((rec) => {
-        const itemLookup = rec.Item || rec.item || rec.Items || rec.items;
-        const itemLabel = getLookupLabel(itemLookup);
-        if (itemLabel && !itemSet.has(itemLabel)) {
-          itemSet.add(itemLabel);
-          items.push(itemLabel);
-        }
-      });
-
-      return { assignments: userAssignments, items };
-    }
+    // getAssignmentsForUser is now at outer scope
 
     async function removeAssignmentsAndDeactivate(userName, assignments) {
       setLoading(true);
       try {
+        // Get current date in Creator format (DD-MMM-YYYY)
+        const now = new Date();
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const todayCreatorFmt = `${String(now.getDate()).padStart(2, '0')}-${months[now.getMonth()]}-${now.getFullYear()}`;
+
         for (const rec of assignments) {
           await ZOHO.CREATOR.DATA.updateRecordById({
             app_name: CONFIG.app_name,
@@ -891,7 +957,7 @@
             payload: {
               data: {
                 assignment_status: "Returned",
-                Assignment_Status: "Returned"
+                return_date: todayCreatorFmt
               }
             },
           });
@@ -908,7 +974,13 @@
           },
         });
 
-        showToast(`Removed ${assignments.length} assignment(s). "${userName}" is now Inactive.`);
+        // Update local cache immediately for snappy UI
+        allRecords = allRecords.map(r =>
+          r.ID === recordId ? { ...r, status: "Inactive" } : r
+        );
+        localStorage.setItem(CACHE_KEY, JSON.stringify(allRecords));
+
+        showToast(`✓ Inactivated "${userName}" and returned ${assignments.length} item(s) with today's date.`);
         await fetchAllRecords();
       } catch (err) {
         console.error("Remove assignments and deactivate error:", err);
@@ -953,6 +1025,12 @@
         },
       });
 
+      // Update local cache immediately for snappy UI
+      allRecords = allRecords.map(r =>
+        r.ID === recordId ? { ...r, status: newStatus } : r
+      );
+      localStorage.setItem(CACHE_KEY, JSON.stringify(allRecords));
+
       showToast(`Status updated to ${newStatus}`);
       await fetchAllRecords();
     } catch (err) {
@@ -983,19 +1061,19 @@
     assignedUsersModal.innerHTML = `
       <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-slate-200 overflow-hidden">
         <div class="px-6 py-4 border-b border-slate-100">
-          <h3 class="text-lg font-bold text-slate-800">Assigned Products Found</h3>
-          <p class="text-sm text-slate-500 mt-1">This user currently has assigned products.</p>
+          <h3 class="text-lg font-bold text-slate-800">Assigned Items Found</h3>
+          <p class="text-sm text-slate-500 mt-1">This user currently has assigned items. To deactivate this user, all assigned items must be returned first.</p>
         </div>
         <div class="px-6 py-4 space-y-3">
           <p class="text-sm text-slate-700">User: <span id="assignedUsersItemTypeName" class="font-semibold text-slate-900"></span></p>
           <div>
-            <p class="text-sm font-semibold text-slate-700 mb-2">Assigned products:</p>
+            <p class="text-sm font-semibold text-slate-700 mb-2">Assigned items:</p>
             <ul id="assignedUsersList" class="list-disc pl-5 text-sm text-slate-700 max-h-48 overflow-auto space-y-1"></ul>
           </div>
         </div>
         <div class="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
           <button id="assignedUsersCancelBtn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors">Cancel</button>
-          <button id="assignedUsersRemoveBtn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors">Remove Assigned Products</button>
+          <button id="assignedUsersRemoveBtn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors">Return All & Deactivate</button>
         </div>
       </div>
     `;
@@ -1076,6 +1154,27 @@
 
   confirmDelete.addEventListener("click", async () => {
     if (!deleteTargetId) return;
+
+    // ── SAFEGUARD: Block delete if user has active assignments ──
+    try {
+      setLoading(true);
+      const assignmentData = await getAssignmentsForUser(deleteTargetId);
+      setLoading(false);
+      if (assignmentData && assignmentData.assignments && assignmentData.assignments.length > 0) {
+        const itemNames = assignmentData.items.length
+          ? assignmentData.items.join(", ")
+          : `${assignmentData.assignments.length} item(s)`;
+        showToast(`Cannot delete "${deleteTargetName}". This user has active assignments: ${itemNames}. Return all items first.`, "error");
+        closeDeleteModalFn();
+        return;
+      }
+    } catch (err) {
+      console.warn("Assignment check on delete failed:", err);
+      setLoading(false);
+      showToast("Error checking assignments. Please try again.", "error");
+      closeDeleteModalFn();
+      return;
+    }
 
     // Optimistic UI update with fade-out
     const row = document.querySelector(`.btn-delete-row[data-id="${deleteTargetId}"]`)?.closest("tr");

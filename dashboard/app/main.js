@@ -258,20 +258,33 @@
     });
     computedStats.assignmentTrend = trendCounts;
 
-    // Top Users
-    const uMap = {};
+    // Top Users (with item names)
+    const uMap = {};  // userId -> { count, itemNames: Set }
     assignments.forEach(r => {
       if (assignmentStatus(r) === "Assigned") {
         const uId = getStr(r, "Assigned_User", "assigned_user", "User");
-        if (uId) uMap[uId] = (uMap[uId] || 0) + 1;
+        if (uId) {
+          if (!uMap[uId]) uMap[uId] = { count: 0, itemNames: new Set() };
+          uMap[uId].count++;
+          // Get item name from the assignment
+          const itemRaw = r.Item || r.item || r.Items || r.items;
+          let itemId = "";
+          if (itemRaw && typeof itemRaw === "object") itemId = String(itemRaw.ID || "");
+          else if (itemRaw) itemId = String(itemRaw);
+          if (itemId) {
+            const itemRec = items.find(it => String(it.ID) === itemId);
+            const itemName = itemRec ? (itemRec.item_name || itemRec.Item_Name || itemId) : itemId;
+            uMap[uId].itemNames.add(itemName);
+          }
+        }
       }
     });
     computedStats.topUsers = Object.entries(uMap)
-      .sort((a, b) => b[1] - a[1])
+      .sort((a, b) => b[1].count - a[1].count)
       .slice(0, 5)
-      .map(([id, count]) => {
+      .map(([id, data]) => {
         const u = users.find(x => String(x.ID) === id);
-        return { name: u ? getStr(u, "user_name") : "Unknown", count };
+        return { name: u ? getStr(u, "user_name") : "Unknown", count: data.count, itemNames: Array.from(data.itemNames) };
       });
 
     // Duration
@@ -359,11 +372,25 @@
       computedStats.topUsers.forEach((u, i) => {
         const div = document.createElement("div");
         div.className = "legend-item";
+        div.style.cssText = "flex-direction:column;align-items:stretch;gap:4px;padding:8px 10px;border-radius:10px;transition:background 0.2s;cursor:default;";
+
+        const itemsStr = u.itemNames && u.itemNames.length ? u.itemNames.join(", ") : "—";
+        const truncatedItems = itemsStr.length > 60 ? itemsStr.substring(0, 57) + "…" : itemsStr;
+
         div.innerHTML = `
-                <span class="legend-dot" style="background:${PALETTE[i % PALETTE.length]};"></span>
-                <span>${esc(u.name)}</span>
-                <span class="legend-count">${u.count} assets</span>
-              `;
+          <div style="display:flex;align-items:center;gap:9px;">
+            <span class="legend-dot" style="background:${PALETTE[i % PALETTE.length]};"></span>
+            <span style="font-weight:600;color:#334155;font-size:0.84rem;flex:1;">${esc(u.name)}</span>
+            <span class="legend-count" style="font-size:0.82rem;">${u.count} assets</span>
+          </div>
+          <div style="margin-left:19px;font-size:0.72rem;color:#94a3b8;max-height:36px;overflow-y:auto;line-height:1.4;" title="${esc(itemsStr)}">
+            ${esc(truncatedItems)}
+          </div>
+        `;
+
+        div.addEventListener("mouseenter", () => { div.style.background = PALETTE[i % PALETTE.length] + "0c"; });
+        div.addEventListener("mouseleave", () => { div.style.background = "transparent"; });
+
         topList.appendChild(div);
       });
     }
@@ -467,6 +494,71 @@
 
     ctx.fillStyle = "#1e293b"; ctx.font = "bold 24px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(total, cx, cy);
+
+    // ── Donut legend below the chart ──
+    const donutLegend = $("donutLegend");
+    if (donutLegend) {
+      donutLegend.innerHTML = "";
+      data.forEach((s, i) => {
+        const pct = Math.round(s.value / total * 100);
+        const div = document.createElement("div");
+        div.className = "legend-item";
+        div.innerHTML = `
+          <span class="legend-dot" style="background:${s.color};"></span>
+          <span>${esc(s.label)}</span>
+          <span class="legend-pct">(${pct}%)</span>
+          <span class="legend-count">${s.value}</span>
+        `;
+        donutLegend.appendChild(div);
+      });
+    }
+
+    // ── Donut hover tooltip ──
+    if (!canvas._donutHoverWired) {
+      canvas._donutHoverWired = true;
+      canvas.addEventListener("mousemove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        // Check which segment the mouse is over
+        const dx = mx - cx, dy = my - cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < inner || dist > radius) {
+          const tp = $("chartTooltip"); if (tp) tp.classList.remove("visible");
+          return;
+        }
+        let mouseAngle = Math.atan2(dy, dx);
+        if (mouseAngle < -Math.PI / 2) mouseAngle += Math.PI * 2;
+        // Walk segments to find which one
+        let runAngle = -Math.PI / 2;
+        for (let i = 0; i < data.length; i++) {
+          const sweep = (data[i].value / total) * Math.PI * 2;
+          let endAngle = runAngle + sweep;
+          // Normalize
+          let normMouse = mouseAngle;
+          let normStart = runAngle;
+          let normEnd = endAngle;
+          if (normStart < -Math.PI / 2) { normStart += Math.PI * 2; normEnd += Math.PI * 2; normMouse += Math.PI * 2; }
+          if (normMouse >= normStart && normMouse < normEnd) {
+            const tp = $("chartTooltip");
+            if (tp) {
+              const pct = Math.round(data[i].value / total * 100);
+              $("tt-label").textContent = data[i].label + " — Assignments Report";
+              $("tt-value").textContent = data[i].value + " assignments";
+              $("tt-pct").textContent = pct + "% of total";
+              tp.style.left = (e.clientX + 14) + "px";
+              tp.style.top = (e.clientY - 44) + "px";
+              tp.classList.add("visible");
+            }
+            return;
+          }
+          runAngle = endAngle;
+        }
+      });
+      canvas.addEventListener("mouseleave", () => {
+        const tp = $("chartTooltip"); if (tp) tp.classList.remove("visible");
+      });
+    }
   }
 
   /* ─── LINE CHART STATE (for hover) ─── */

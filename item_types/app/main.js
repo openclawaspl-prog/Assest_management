@@ -761,77 +761,77 @@
     }
   }
 
+  /* ────────────────────────────────────────────
+     SHARED HELPERS (used by toggleStatus & delete safeguard)
+  ──────────────────────────────────────────── */
+  function getLookupId(value) {
+    if (!value) return "";
+    if (typeof value === "object") return String(value.ID || "");
+    return String(value);
+  }
+
+  function getLookupLabel(value) {
+    if (!value) return "";
+    if (typeof value === "object") {
+      return String(value.display_value || value.user_name || value.name || value.ID || "").trim();
+    }
+    return String(value).trim();
+  }
+
+  async function getAssignmentsForItemType(itemTypeId) {
+    const itemsRes = await ZOHO.CREATOR.DATA.getRecords({
+      app_name: CONFIG.app_name,
+      report_name: CONFIG.items_report,
+      criteria: `(Item_Type == ${itemTypeId} && Delete_Flag == "false")`,
+      max_records: 200
+    });
+
+    const typeItems = itemsRes?.data || [];
+    console.log(`Found ${typeItems.length} items for type ${itemTypeId}`);
+    if (!typeItems.length) return { assignments: [], users: [] };
+
+    const itemIds = new Set(typeItems.map((item) => String(item.ID)));
+
+    const assignmentsRes = await ZOHO.CREATOR.DATA.getRecords({
+      app_name: CONFIG.app_name,
+      report_name: CONFIG.assignments_report,
+      max_records: 200
+    });
+
+    const allAssignments = assignmentsRes?.data || [];
+    console.log(`Found ${allAssignments.length} total assignments`);
+
+    const assignedAssignments = allAssignments.filter((rec) => {
+      const status = String(rec.assignment_status || rec.Assignment_Status || rec.Status || "").toLowerCase();
+      return status === "assigned";
+    });
+    console.log(`Found ${assignedAssignments.length} assigned assignments`);
+
+    const matchedAssignments = assignedAssignments.filter((rec) => {
+      const itemLookup = rec.Item || rec.item || rec.Items || rec.items || rec.Item_ID || rec.item_id;
+      const assignedItemId = getLookupId(itemLookup);
+      return assignedItemId && itemIds.has(assignedItemId);
+    });
+    console.log(`Found ${matchedAssignments.length} assignments for this item type`);
+
+    const users = [];
+    const userSet = new Set();
+    matchedAssignments.forEach((rec) => {
+      const userLookup = rec.Assigned_User || rec.assigned_user || rec.User || rec.user;
+      const userName = getLookupLabel(userLookup);
+      if (userName && !userSet.has(userName)) {
+        userSet.add(userName);
+        users.push(userName);
+      }
+    });
+
+    return { assignments: matchedAssignments, users };
+  }
+
   async function toggleStatus(recordId, currentStatus) {
     const newStatus = (currentStatus || "").toLowerCase() === "active" ? "Inactive" : "Active";
 
-    function getLookupId(value) {
-      if (!value) return "";
-      if (typeof value === "object") return String(value.ID || "");
-      return String(value);
-    }
-
-    function getLookupLabel(value) {
-      if (!value) return "";
-      if (typeof value === "object") {
-        return String(value.display_value || value.user_name || value.name || value.ID || "").trim();
-      }
-      return String(value).trim();
-    }
-
-    async function getAssignmentsForItemType(itemTypeId) {
-      const itemsRes = await ZOHO.CREATOR.DATA.getRecords({
-        app_name: CONFIG.app_name,
-        report_name: CONFIG.items_report,
-        criteria: `(Item_Type == ${itemTypeId} && Delete_Flag == "false")`,
-        max_records: 200
-      });
-
-      const typeItems = itemsRes?.data || [];
-      console.log(`Found ${typeItems.length} items for type ${itemTypeId}`);
-      if (!typeItems.length) return { assignments: [], users: [] };
-
-      const itemIds = new Set(typeItems.map((item) => String(item.ID)));
-
-      const assignmentsRes = await ZOHO.CREATOR.DATA.getRecords({
-        app_name: CONFIG.app_name,
-        report_name: CONFIG.assignments_report,
-        max_records: 500
-      });
-
-      const allAssignments = assignmentsRes?.data || [];
-      console.log(`Found ${allAssignments.length} total assignments`);
-
-      // Filter for Assigned status (check multiple field name variations)
-      const assignedAssignments = allAssignments.filter((rec) => {
-        const status = String(rec.assignment_status || rec.Assignment_Status || rec.Status || "").toLowerCase();
-        return status === "assigned";
-      });
-      console.log(`Found ${assignedAssignments.length} assigned assignments`);
-      console.log("Sample assignment record:", assignedAssignments[0]); // Log first assignment to see structure
-
-      const matchedAssignments = assignedAssignments.filter((rec) => {
-        const itemLookup = rec.Item || rec.item || rec.Items || rec.items || rec.Item_ID || rec.item_id;
-        const assignedItemId = getLookupId(itemLookup);
-        console.log(`Assignment ${rec.ID}: itemLookup=`, itemLookup, `→ extractedId=`, assignedItemId, `→ inSet=${itemIds.has(assignedItemId)}`);
-        const matches = assignedItemId && itemIds.has(assignedItemId);
-        if (matches) console.log(`✅ Assignment ${rec.ID} matches item ${assignedItemId}`);
-        return matches;
-      });
-      console.log(`Found ${matchedAssignments.length} assignments for this item type`);
-
-      const users = [];
-      const userSet = new Set();
-      matchedAssignments.forEach((rec) => {
-        const userLookup = rec.Assigned_User || rec.assigned_user || rec.User || rec.user;
-        const userName = getLookupLabel(userLookup);
-        if (userName && !userSet.has(userName)) {
-          userSet.add(userName);
-          users.push(userName);
-        }
-      });
-
-      return { assignments: matchedAssignments, users };
-    }
+    // getAssignmentsForItemType is now at outer scope
 
     async function removeAssignedProductsAndDeactivate(itemTypeName, assignments) {
       setLoading(true);
@@ -1045,6 +1045,27 @@
 
   confirmDelete.addEventListener("click", async () => {
     if (!deleteTargetId) return;
+
+    // ── SAFEGUARD: Block delete if item type has active assignments ──
+    try {
+      setLoading(true);
+      const assignedData = await getAssignmentsForItemType(deleteTargetId);
+      setLoading(false);
+      if (assignedData && assignedData.assignments && assignedData.assignments.length > 0) {
+        const userNames = assignedData.users.length
+          ? assignedData.users.join(", ")
+          : `${assignedData.assignments.length} user(s)`;
+        showToast(`Cannot delete "${deleteTargetName}". This item type has active assignments to: ${userNames}. Return all items first.`, "error");
+        closeDeleteModalFn();
+        return;
+      }
+    } catch (err) {
+      console.warn("Assignment check on delete failed:", err);
+      setLoading(false);
+      showToast("Error checking assignments. Please try again.", "error");
+      closeDeleteModalFn();
+      return;
+    }
 
     // Optimistic UI update
     const row = document.querySelector(`.btn-delete-row[data-id="${deleteTargetId}"]`)?.closest("tr");

@@ -1902,7 +1902,7 @@
       return btn;
     };
 
-    pageButtons.appendChild(makeBtn("‹ Prev", currentPage - 1, false, currentPage === 1));
+    pageButtons.appendChild(makeBtn("‹ Prev ", currentPage - 1, false, currentPage === 1));
 
     let pages = [1];
     if (totalPages <= 7) {
@@ -1926,7 +1926,7 @@
         pageButtons.appendChild(makeBtn(p, p, p === currentPage, false));
       }
     });
-    pageButtons.appendChild(makeBtn("Next ›", currentPage + 1, false, currentPage === totalPages));
+    pageButtons.appendChild(makeBtn(" Next ›", currentPage + 1, false, currentPage === totalPages));
   }
 
   function escapeHtml(str) {

@@ -14,6 +14,7 @@
     report_name: "items_Report",
     form_name: "items",
     item_types_report: "item_types_Report",
+    assignments_report: "assignments_Report",
   };
 
   /* ────────────────────────────────────────────
@@ -176,9 +177,13 @@
   }
 
   function getNextStatus(currentStatus) {
-    const idx = statusCycleOrder.indexOf(currentStatus);
-    if (idx === -1) return statusCycleOrder[0];
-    return statusCycleOrder[(idx + 1) % statusCycleOrder.length];
+    const s = (currentStatus || "").toLowerCase();
+    // Available or Assigned → Under Maintenance
+    if (s === "available" || s === "assigned") return "Under Maintenance";
+    // Under Maintenance → Available
+    if (s === "under maintenance") return "Available";
+    // Fallback
+    return "Under Maintenance";
   }
 
   /* ────────────────────────────────────────────
@@ -847,12 +852,12 @@
           cell.addEventListener("click", () => startInlineEdit(record));
         });
 
-        // Status badge → prevent single click bubbling; double click edits row
+        // Status badge → double-click to toggle status
         const statusBadge = tr.querySelector(".status-badge-clickable");
         if (statusBadge) {
           statusBadge.addEventListener("dblclick", e => {
             e.stopPropagation();
-            startInlineEdit(record);
+            toggleItemStatus(record.ID, getRecordStatus(record));
           });
           statusBadge.addEventListener("click", e => e.stopPropagation());
         }
@@ -1133,6 +1138,126 @@
   });
 
   /* ────────────────────────────────────────────
+     SHARED HELPERS (used by toggleItemStatus & delete safeguard)
+  ──────────────────────────────────────────── */
+  function getLookupId(value) {
+    if (!value) return "";
+    if (typeof value === "object") return String(value.ID || "");
+    return String(value);
+  }
+
+  async function getAssignmentsForItem(itemId) {
+    const assignmentsRes = await ZOHO.CREATOR.DATA.getRecords({
+      app_name: CONFIG.app_name,
+      report_name: CONFIG.assignments_report,
+      max_records: 500
+    });
+    const allAssignments = assignmentsRes?.data || [];
+
+    const assignedAssignments = allAssignments.filter((rec) => {
+      const status = String(rec.assignment_status || rec.Assignment_Status || "").toLowerCase();
+      return status === "assigned";
+    });
+
+    const itemAssignments = assignedAssignments.filter((rec) => {
+      const itemLookup = rec.Item || rec.item || rec.Items || rec.items;
+      const assignedItemId = getLookupId(itemLookup);
+      return assignedItemId && assignedItemId === String(itemId);
+    });
+
+    // Collect user names for display
+    const users = [];
+    const userSet = new Set();
+    itemAssignments.forEach((rec) => {
+      const userLookup = rec.Assigned_User || rec.assigned_user || rec.User || rec.user;
+      let userName = "";
+      if (userLookup && typeof userLookup === "object") {
+        userName = String(userLookup.display_value || userLookup.user_name || userLookup.name || userLookup.ID || "").trim();
+      } else if (userLookup) {
+        userName = String(userLookup).trim();
+      }
+      if (userName && !userSet.has(userName)) {
+        userSet.add(userName);
+        users.push(userName);
+      }
+    });
+
+    console.log(`Found ${itemAssignments.length} active assignments for item ${itemId}`);
+    return { assignments: itemAssignments, users };
+  }
+
+  /* ────────────────────────────────────────────
+     STATUS TOGGLE (double-click on status badge)
+     Available/Assigned → Under Maintenance (return assignments + set date)
+     Under Maintenance  → Available
+  ──────────────────────────────────────────── */
+  async function toggleItemStatus(recordId, currentStatus) {
+    const newStatus = getNextStatus(currentStatus);
+
+    // If going to Under Maintenance and currently Assigned, return all assignments first
+    if (newStatus === "Under Maintenance") {
+      setLoading(true);
+      try {
+        const assignmentData = await getAssignmentsForItem(recordId);
+        if (assignmentData.assignments.length > 0) {
+          // Get current date in Creator format (DD-MMM-YYYY)
+          const now = new Date();
+          const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+          const todayCreatorFmt = `${String(now.getDate()).padStart(2, '0')}-${months[now.getMonth()]}-${now.getFullYear()}`;
+
+          for (const rec of assignmentData.assignments) {
+            await ZOHO.CREATOR.DATA.updateRecordById({
+              app_name: CONFIG.app_name,
+              report_name: CONFIG.assignments_report,
+              id: rec.ID,
+              payload: {
+                data: {
+                  assignment_status: "Returned",
+                  return_date: todayCreatorFmt
+                }
+              },
+            });
+          }
+          console.log(`✅ Returned ${assignmentData.assignments.length} assignment(s) for item ${recordId}`);
+        }
+      } catch (err) {
+        console.warn("Failed to return assignments:", err);
+        setLoading(false);
+        showToast("Error returning assignments. Please try again.", "error");
+        return;
+      }
+    }
+
+    // Now update the item status
+    setLoading(true);
+    try {
+      await ZOHO.CREATOR.DATA.updateRecordById({
+        app_name: CONFIG.app_name,
+        report_name: CONFIG.report_name,
+        id: recordId,
+        payload: {
+          data: {
+            item_status: newStatus
+          }
+        },
+      });
+
+      // Update local cache
+      allRecords = allRecords.map(r =>
+        r.ID === recordId ? { ...r, item_status: newStatus, Item_Status: newStatus } : r
+      );
+      localStorage.setItem(CACHE_KEY, JSON.stringify(allRecords));
+
+      showToast(`Status updated to "${newStatus}"`);
+      await fetchAllRecords();
+    } catch (err) {
+      console.error("Toggle status err:", err);
+      showToast("Failed to update status", "error");
+      setLoading(false);
+    }
+  }
+
+  /* ────────────────────────────────────────────
      ⑳ DELETE MODAL
   ──────────────────────────────────────────── */
   function openDeleteModal(id, name) {
@@ -1155,6 +1280,26 @@
   confirmDelete.addEventListener("click", async () => {
     if (!deleteTargetId) return;
 
+    // ── SAFEGUARD: Block delete if item has active assignments ──
+    try {
+      setLoading(true);
+      const assignedData = await getAssignmentsForItem(deleteTargetId);
+      setLoading(false);
+      if (assignedData && assignedData.assignments && assignedData.assignments.length > 0) {
+        const userNames = assignedData.users.length
+          ? assignedData.users.join(", ")
+          : `${assignedData.assignments.length} user(s)`;
+        showToast(`Cannot delete "${deleteTargetName}". This item is currently assigned to: ${userNames}. Return the item first.`, "error");
+        closeDeleteModalFn();
+        return;
+      }
+    } catch (err) {
+      console.warn("Assignment check on delete failed:", err);
+      setLoading(false);
+      showToast("Error checking assignments. Please try again.", "error");
+      closeDeleteModalFn();
+      return;
+    }
     // Optimistic UI update
     const row = document.querySelector(`.btn-delete-row[data-id="${deleteTargetId}"]`)?.closest("tr");
     if (row) row.classList.add("fade-out");
